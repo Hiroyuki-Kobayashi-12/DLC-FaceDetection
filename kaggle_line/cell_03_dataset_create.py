@@ -47,6 +47,7 @@
 
 from pathlib import Path
 import json
+import random
 
 import numpy as np
 from PIL import Image
@@ -236,9 +237,18 @@ class WiderFaceDataset(Dataset):
         image = self.widerface_image(annotation)
         target = self.widerface_target(annotation)
 
-        image, target["boxes"] = self.widerface_resize(
-            image,
-            target["boxes"],
+        image, target["boxes"] = (
+            self.widerface_horizontal_flip(
+                image,
+                target["boxes"],
+            )
+        )
+
+        image, target["boxes"] = (
+            self.widerface_resize(
+                image,
+                target["boxes"],
+            )
         )
 
         image = self.widerface_image_tensor(image)
@@ -249,6 +259,39 @@ class WiderFaceDataset(Dataset):
         target["image_height"] = int(annotation["image"]["height"])
 
         return image, target
+
+    def widerface_horizontal_flip(
+        self,
+        image,
+        boxes,
+    ):
+        """
+        train時のみ50%確率で左右反転します。
+        bboxも同時に変換します。
+        """
+
+        if self.split != "train":
+            return image, boxes
+
+        if random.random() >= 0.5:
+            return image, boxes
+
+        image = image.transpose(
+            Image.Transpose.FLIP_LEFT_RIGHT
+        )
+
+        image_width = image.width
+
+        boxes = boxes.clone()
+
+        if boxes.shape[0] > 0:
+            x1 = boxes[:, 0].clone()
+            x2 = boxes[:, 2].clone()
+
+            boxes[:, 0] = image_width - x2
+            boxes[:, 2] = image_width - x1
+
+        return image, boxes
 
     def __len__(self):
         """Datasetに含まれる画像数を返します。"""
