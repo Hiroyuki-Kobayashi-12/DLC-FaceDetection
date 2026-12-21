@@ -100,6 +100,28 @@ class WiderFaceDataset(Dataset):
             )
 
         self.annotation_files = self.widerface_annotation_files()
+        self.occlusion_photo_files = []
+        if self.split == "train" and USE_FACE_OCCLUSION_AUGMENTATION:
+            photo_directory = str(FACE_OCCLUSION_PHOTO_DIRECTORY).strip()
+            if photo_directory:
+                root = Path(photo_directory).expanduser()
+                if not root.is_dir():
+                    raise FileNotFoundError(
+                        f"Occlusion photo directory not found: {root}"
+                    )
+                extensions = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+                iterator = (
+                    root.rglob("*") if FACE_OCCLUSION_PHOTO_RECURSIVE
+                    else root.iterdir()
+                )
+                self.occlusion_photo_files = sorted(
+                    path for path in iterator
+                    if path.is_file() and path.suffix.lower() in extensions
+                )
+                if not self.occlusion_photo_files:
+                    raise ValueError(
+                        f"No supported occlusion photos in: {root}"
+                    )
 
     def widerface_dataset_root(self):
         """trainとvalを持つWIDER FACE Datasetのルートを取得します。"""
@@ -479,7 +501,6 @@ class WiderFaceDataset(Dataset):
             return image
 
         augmented_image = image.copy()
-        draw = ImageDraw.Draw(augmented_image)
 
         candidate_indices = [
             box_index
@@ -573,10 +594,53 @@ class WiderFaceDataset(Dataset):
                     y2,
                 )
 
-            draw.rectangle(
-                occlusion_box,
-                fill=FACE_OCCLUSION_FILL_COLOR,
-            )
+            left, top, right, bottom = occlusion_box
+            patch_width = right - left
+            patch_height = bottom - top
+            if patch_width <= 0 or patch_height <= 0:
+                continue
+            if self.occlusion_photo_files:
+                # 顔ごとに写真をランダム選択し、その一部を切り出して貼り付ける。
+                # 壊れたファイルは別の写真で再試行する。
+                patch = None
+                for _ in range(min(5, len(self.occlusion_photo_files))):
+                    photo_path = random.choice(self.occlusion_photo_files)
+                    try:
+                        with Image.open(photo_path) as photo:
+                            photo = ImageOps.exif_transpose(photo).convert("RGB")
+                            source_width, source_height = photo.size
+                            if source_width < 1 or source_height < 1:
+                                continue
+                            # 遮蔽領域と同じ縦横比でランダムクロップ。
+                            target_aspect = patch_width / patch_height
+                            source_aspect = source_width / source_height
+                            if source_aspect > target_aspect:
+                                crop_height = source_height
+                                crop_width = max(1, min(source_width, round(crop_height * target_aspect)))
+                            else:
+                                crop_width = source_width
+                                crop_height = max(1, min(source_height, round(crop_width / target_aspect)))
+                            crop_left = random.randint(0, source_width - crop_width)
+                            crop_top = random.randint(0, source_height - crop_height)
+                            patch = photo.crop((
+                                crop_left, crop_top,
+                                crop_left + crop_width, crop_top + crop_height,
+                            )).resize((patch_width, patch_height), Image.Resampling.BILINEAR)
+                        break
+                    except (OSError, ValueError):
+                        continue
+                if patch is None:
+                    raise RuntimeError(
+                        "Could not load occlusion photos. Check files in "
+                        f"{FACE_OCCLUSION_PHOTO_DIRECTORY}"
+                    )
+                augmented_image.paste(patch, (left, top))
+            else:
+                # フォルダ未指定時は従来の単色遮蔽。
+                ImageDraw.Draw(augmented_image).rectangle(
+                    (left, top, right - 1, bottom - 1),
+                    fill=FACE_OCCLUSION_FILL_COLOR,
+                )
 
         return augmented_image
 

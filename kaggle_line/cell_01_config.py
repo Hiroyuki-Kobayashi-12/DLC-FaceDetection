@@ -110,7 +110,12 @@ FACE_OCCLUSION_BOX_PROBABILITY = 0.10
 # 顔bboxの10～20%を隠す
 FACE_OCCLUSION_MIN_RATIO = 0.10
 FACE_OCCLUSION_MAX_RATIO = 0.20
-# 遮蔽部分の色
+# 遮蔽に使う写真フォルダ（空文字なら従来の単色塗りつぶし）
+# Kaggle例: "/kaggle/input/occlusion-photos/images"
+FACE_OCCLUSION_PHOTO_DIRECTORY = "C:\\Users\\t-yasui\\Documents\\DLC\\Git連携\\本番\\DLC-FaceDetection\\pictures"
+# Trueならサブフォルダの写真も対象
+FACE_OCCLUSION_PHOTO_RECURSIVE = True
+# 遮蔽部分の色（写真フォルダが空の場合）
 FACE_OCCLUSION_FILL_COLOR = (114, 114, 114)
 # 1画像で隠す顔数の上限
 FACE_OCCLUSION_MAX_FACES = 3
