@@ -112,7 +112,7 @@ FACE_OCCLUSION_MIN_RATIO = 0.10
 FACE_OCCLUSION_MAX_RATIO = 0.20
 # 遮蔽に使う写真フォルダ（空文字なら従来の単色塗りつぶし）
 # Kaggle例: "/kaggle/input/occlusion-photos/images"
-FACE_OCCLUSION_PHOTO_DIRECTORY = "C:\\Users\\t-yasui\\Documents\\DLC\\Git連携\\本番\\DLC-FaceDetection\\pictures"
+FACE_OCCLUSION_PHOTO_DIRECTORY = "/kaggle/input/datasets/takashiyasui/occlusion-photos/occlusion-photos"
 # Trueならサブフォルダの写真も対象
 FACE_OCCLUSION_PHOTO_RECURSIVE = True
 # 遮蔽部分の色（写真フォルダが空の場合）
