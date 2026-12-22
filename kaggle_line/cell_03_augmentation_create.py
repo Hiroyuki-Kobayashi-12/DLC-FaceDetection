@@ -9,6 +9,40 @@
 #   画像の位置を変更する処理では、bboxも同時に変換します。
 #   色や画質だけを変更する処理では、bboxを変更しません。
 #
+# オーギュメンテーションの目的:
+#
+#   学習画像をランダムに変形させ、見た目のバリエーションを増やすことで、
+#   モデルが学習データの暗記ではなく、顔の本質的な特徴を学ぶようにします。
+#   同じ画像でもエポックごとに違う見た目になるため、
+#   実質的にデータ量が増えたのと同じ効果があります。
+#
+# 処理の分類:
+#
+#   幾何系（bboxも変換する）:
+#     random_crop      切り取り＋拡大。小さい顔を大きく見せる
+#     horizontal_flip  左右反転。顔は左右対称に近いため安全
+#
+#   色・画質系（bboxは変えない）:
+#     brightness       明るさ
+#     contrast         コントラスト（明暗の差）
+#     saturation       色の鮮やかさ
+#     sharpness        鮮明さ
+#     gaussian_blur    ぼかし（ピンボケや小さい顔の再現）
+#     gaussian_noise   ノイズ（暗い場所の撮影ノイズの再現）
+#     grayscale        白黒化（色に頼らない学習）
+#
+# 順番の考え方:
+#
+#   幾何系を先に、色・画質系を後に適用します。
+#   切り取りで顔が消えた後に色を変えても無駄がないためです。
+#
+# 注意:
+#
+#   強すぎるオーギュメンテーションは、実在しない見た目の画像を
+#   学習させることになり、かえって精度を下げます。
+#   「現実に起こりうる変化の範囲内」に収めるのが原則です。
+#   適用結果はvisualize_train_augmentation()のプレビューで確認します。
+#
 # Configから受け取る定数:
 #
 #   TRAIN_AUGMENTATIONS
@@ -83,7 +117,14 @@ from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 # ============================================================
 
 class DataAugmentation:
-    """Config配列に記載された順番で画像とtargetを変換します。"""
+    """Config配列に記載された順番で画像とtargetを変換します。
+
+    処理名とメソッドの対応表を持つことで、
+    Configへ新しい処理を追加するときは
+    「メソッドを書いて対応表へ1行足す」だけで済む形にしています。
+    設定の検証は作成時にまとめて行い、
+    学習の途中で設定ミスに気づく事態を防ぎます。
+    """
 
     def __init__(self, augmentation_configs, seed=None):
         """設定一覧、乱数生成器、処理名と関数の対応を準備します。"""
@@ -355,7 +396,13 @@ class DataAugmentation:
         return transformed_image, transformed_target
 
     def horizontal_flip(self, image, target, config):
-        """画像とbboxを左右反転します。"""
+        """画像とbboxを左右反転します。
+
+        bboxのx座標は、画像幅から引くことで反転します。
+        左端x1と右端x2が入れ替わるため、
+        新しいx1 = 画像幅 - 元のx2、
+        新しいx2 = 画像幅 - 元のx1 になります。
+        """
         image_width = image.width
         transformed_image = ImageOps.mirror(image)
         transformed_boxes = target["boxes"].clone()
@@ -373,31 +420,56 @@ class DataAugmentation:
         return transformed_image, transformed_target
 
     def brightness(self, image, target, config):
-        """画像の明るさをランダムな倍率で変更します。"""
+        """画像の明るさをランダムな倍率で変更します。
+
+        倍率1.0が変化なし、1.0より大きいと明るく、
+        小さいと暗くなります。
+        撮影環境の明るさの違いへの強さをつけます。
+        """
         factor = self.random_factor(config)
         transformed_image = ImageEnhance.Brightness(image).enhance(factor)
         return transformed_image, target
 
     def contrast(self, image, target, config):
-        """画像のコントラストをランダムな倍率で変更します。"""
+        """画像のコントラストをランダムな倍率で変更します。
+
+        コントラストは明るい部分と暗い部分の差です。
+        倍率が大きいと差が強く、小さいと全体が灰色に近づきます。
+        逆光や曇天など、明暗条件の違いへの強さをつけます。
+        """
         factor = self.random_factor(config)
         transformed_image = ImageEnhance.Contrast(image).enhance(factor)
         return transformed_image, target
 
     def saturation(self, image, target, config):
-        """画像の色の鮮やかさをランダムな倍率で変更します。"""
+        """画像の色の鮮やかさをランダムな倍率で変更します。
+
+        倍率0で白黒、1.0で変化なし、大きいほど鮮やかになります。
+        カメラや照明による色味の違いへの強さをつけます。
+        """
         factor = self.random_factor(config)
         transformed_image = ImageEnhance.Color(image).enhance(factor)
         return transformed_image, target
 
     def sharpness(self, image, target, config):
-        """画像の鮮明さをランダムな倍率で変更します。"""
+        """画像の鮮明さをランダムな倍率で変更します。
+
+        倍率が大きいと輪郭が強調され、
+        小さいとぼやけた画像になります。
+        現在のConfigでは無効化されています。
+        """
         factor = self.random_factor(config)
         transformed_image = ImageEnhance.Sharpness(image).enhance(factor)
         return transformed_image, target
 
     def gaussian_blur(self, image, target, config):
-        """画像へランダムな半径のGaussian Blurを適用します。"""
+        """画像へランダムな半径のGaussian Blurを適用します。
+
+        半径が大きいほど強くぼけます。
+        ピンボケや、遠くの小さい顔がぼやけて見える状態を再現し、
+        輪郭が曖昧な顔への強さをつけます。
+        強くしすぎると顔の特徴自体が消えるため注意が必要です。
+        """
         min_radius = float(config["min_radius"])
         max_radius = float(config["max_radius"])
         radius = self.random.uniform(min_radius, max_radius)
@@ -427,7 +499,15 @@ class DataAugmentation:
             )
 
     def gaussian_noise(self, image, target, config):
-        """画像へランダムなGaussian Noiseを加えます。"""
+        """画像へランダムなGaussian Noiseを加えます。
+
+        各ピクセルへ平均0のランダムな値を加えます。
+        stddev（標準偏差）が大きいほどノイズが強くなります。
+        暗い場所での撮影ノイズへの強さをつけます。
+
+        ノイズ生成のSeedは、このクラスの乱数生成器から取るため、
+        全体のSeedを固定すれば結果を再現できます。
+        """
         min_stddev = float(config["min_stddev"])
         max_stddev = float(config["max_stddev"])
         stddev = self.random.uniform(min_stddev, max_stddev)
@@ -447,7 +527,13 @@ class DataAugmentation:
         return transformed_image, target
 
     def grayscale(self, image, target, config):
-        """画像をグレースケール化し、3チャンネルRGBへ戻します。"""
+        """画像をグレースケール化し、3チャンネルRGBへ戻します。
+
+        色の情報を消すことで、肌色など色だけに頼らず
+        形や明暗で顔を捉える学習を促します。
+        モデル入力の形を変えないため、3チャンネルへ戻します。
+        現在のConfigでは無効化されています。
+        """
         transformed_image = ImageOps.grayscale(image).convert("RGB")
         return transformed_image, target
 
@@ -543,7 +629,14 @@ def visualize_train_augmentation(
     visualization_seed=12345,
     show=False,
 ):
-    """固定した16枚を変換し、bbox付き4x4画像として保存します。"""
+    """固定した16枚を変換し、bbox付き4x4画像として保存します。
+
+    オーギュメンテーションが強すぎないか、
+    bboxが画像とずれて変換されていないかを
+    学習前に目で確認するためのプレビューです。
+    毎回同じ画像・同じSeedで作るため、
+    設定変更の前後を比較できます。
+    """
     if sample_count <= 0:
         raise ValueError("sample_count must be greater than 0.")
 
