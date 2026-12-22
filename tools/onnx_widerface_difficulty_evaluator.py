@@ -46,13 +46,25 @@
 #   3. このスクリプトを実行します。
 #
 #   設定変更は下のSettings部分だけを編集します。
+#
+# 実験台帳への記録:
+#
+#   SettingsのEXPERIMENT_NAMEを指定すると、結果を
+#   results/experiments/<EXPERIMENT_NAME>/ へまとめて出力し、
+#   summary.csv、per_image.csv、experiment.json（雛形）、
+#   固定プロット（dashboard.png、pr_curve.png）も作成します。
+#   詳細はresults/README.mdを参照してください。
+#   EXPERIMENT_NAMEが空の場合は、従来どおりresults/直下へ出力します。
 # ============================================================
 
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
+import csv
 import json
 import math
 import re
+import shutil
 
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
@@ -72,10 +84,27 @@ VAL_ROOT = PROJECT_ROOT / "data" / "widerface_pytorch_json" / "val"
 IMAGE_ROOT = VAL_ROOT / "image"
 ANNO_ROOT = VAL_ROOT / "anno"
 RESULTS_ROOT = PROJECT_ROOT / "results"
-VISUALIZATION_ROOT = RESULTS_ROOT / "visualization"
+
+# 実験台帳へ記録する場合に指定します。空なら従来どおりresults/直下へ出力します。
+# 命名規則は YYYY-MM-DD_<実験名> です。例: "2026-12-25_aspp_crop_flip"
+EXPERIMENT_NAME = ""
+
+# experiment.jsonのnotesへ入る一言メモです。空でも構いません。
+EXPERIMENT_NOTE = ""
+
+# 実験名が指定された場合は、その実験フォルダが全出力の置き場所になります。
+EXPERIMENT_ROOT = (
+    RESULTS_ROOT / "experiments" / EXPERIMENT_NAME
+    if EXPERIMENT_NAME
+    else RESULTS_ROOT
+)
+VISUALIZATION_ROOT = EXPERIMENT_ROOT / "visualization"
 DIFFICULT_ROOT = VISUALIZATION_ROOT / "difficult_images"
-METRICS_PATH = RESULTS_ROOT / "metrics_all.json"
+METRICS_PATH = EXPERIMENT_ROOT / "metrics_all.json"
 DIFFICULT_SUMMARY_PATH = DIFFICULT_ROOT / "summary.json"
+SUMMARY_CSV_PATH = EXPERIMENT_ROOT / "summary.csv"
+PER_IMAGE_CSV_PATH = EXPERIMENT_ROOT / "per_image.csv"
+EXPERIMENT_JSON_PATH = EXPERIMENT_ROOT / "experiment.json"
 
 DIFFICULTIES = ("easy", "medium", "hard")
 DIFFICULTY_LABELS = ("Easy", "Medium", "Hard")
@@ -1207,6 +1236,152 @@ def save_difficult_image_outputs(image_results_by_difficulty):
 
 
 # ============================================================
+# Experiment Ledger Outputs
+# ============================================================
+
+def save_summary_csv(metrics_all):
+    """難易度ごとの要約指標をsummary.csvへ保存します。
+
+    実験同士の比較は、まずこのファイルで行います。
+    列の定義はresults/README.mdに合わせています。
+    """
+    field_names = [
+        "difficulty",
+        "ap_50",
+        "precision",
+        "recall",
+        "f1",
+        "tp",
+        "fp",
+        "fn",
+        "num_ground_truths",
+    ]
+
+    with open(SUMMARY_CSV_PATH, "w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=field_names)
+        writer.writeheader()
+
+        for difficulty in DIFFICULTIES:
+            metrics = metrics_all[difficulty]
+            writer.writerow({
+                "difficulty": difficulty,
+                "ap_50": metrics["ap_50"],
+                "precision": metrics["precision"],
+                "recall": metrics["recall"],
+                "f1": metrics["f1"],
+                "tp": metrics["tp"],
+                "fp": metrics["fp"],
+                "fn": metrics["fn"],
+                "num_ground_truths": metrics["num_ground_truths"],
+            })
+
+
+def save_per_image_csv(image_results_by_difficulty):
+    """画像単位・難易度単位の指標をper_image.csvへ保存します。
+
+    実験同士で「どの画像が良くなったか／悪くなったか」を
+    差分分析するための詳細データです。
+    件数が多いため、GitHubへは載せません（.gitignoreで除外）。
+    """
+    field_names = [
+        "difficulty",
+        "relative_path",
+        "num_ground_truths",
+        "tp",
+        "fp",
+        "fn",
+        "ignored_predictions",
+        "precision",
+        "recall",
+        "f1",
+        "fn_rate",
+        "mean_tp_iou",
+        "mean_tp_confidence",
+    ]
+
+    with open(PER_IMAGE_CSV_PATH, "w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=field_names)
+        writer.writeheader()
+
+        for difficulty in DIFFICULTIES:
+            for result in image_results_by_difficulty[difficulty]:
+                metrics = result.metrics
+                writer.writerow({
+                    "difficulty": difficulty,
+                    "relative_path": result.relative_path,
+                    "num_ground_truths": metrics["num_ground_truths"],
+                    "tp": metrics["tp"],
+                    "fp": metrics["fp"],
+                    "fn": metrics["fn"],
+                    "ignored_predictions": metrics["ignored_predictions"],
+                    "precision": metrics["precision"],
+                    "recall": metrics["recall"],
+                    "f1": metrics["f1"],
+                    "fn_rate": metrics["fn_rate"],
+                    "mean_tp_iou": metrics["mean_tp_iou"],
+                    "mean_tp_confidence": metrics["mean_tp_confidence"],
+                })
+
+
+def save_experiment_json():
+    """experiment.jsonの雛形を作成します。
+
+    変更点（changes）と考察（notes）は、実行後に手で書きます。
+    既にファイルがある場合は上書きしません。
+    書きかけの考察を消してしまう事故を防ぐためです。
+    """
+    if EXPERIMENT_JSON_PATH.exists():
+        return
+
+    experiment = {
+        "name": EXPERIMENT_NAME,
+        "date": date.today().isoformat(),
+        "author": "",
+        "base_experiment": "",
+        "changes": [],
+        "training": {},
+        "evaluation": {
+            "metric_confidence_threshold": METRIC_CONFIDENCE_THRESHOLD,
+            "match_iou_threshold": MATCH_IOU_THRESHOLD,
+            "nms_iou_threshold": NMS_IOU_THRESHOLD,
+        },
+        "notes": EXPERIMENT_NOTE,
+    }
+
+    with open(EXPERIMENT_JSON_PATH, "w", encoding="utf-8") as file:
+        json.dump(experiment, file, ensure_ascii=False, indent=2)
+
+
+def copy_fixed_plots():
+    """固定プロットを実験フォルダ直下へコピーします。
+
+    形式を固定した図を実験ごとに残すことで、
+    実験同士を目で比較できるようにします。
+    """
+    fixed_plots = [
+        ("evaluation_dashboard.png", "dashboard.png"),
+        ("precision_recall_by_difficulty.png", "pr_curve.png"),
+    ]
+
+    for source_name, destination_name in fixed_plots:
+        source_path = VISUALIZATION_ROOT / source_name
+
+        if source_path.exists():
+            shutil.copyfile(
+                source_path,
+                EXPERIMENT_ROOT / destination_name,
+            )
+
+
+def save_experiment_ledger(metrics_all, image_results_by_difficulty):
+    """実験台帳用の記録一式を保存します。"""
+    save_summary_csv(metrics_all)
+    save_per_image_csv(image_results_by_difficulty)
+    save_experiment_json()
+    copy_fixed_plots()
+
+
+# ============================================================
 # Main
 # ============================================================
 
@@ -1220,7 +1395,7 @@ def main():
       3. ダッシュボードなどの全体可視化を保存
       4. 苦手画像ランキングと重点確認画像を保存
     """
-    RESULTS_ROOT.mkdir(parents=True, exist_ok=True)
+    EXPERIMENT_ROOT.mkdir(parents=True, exist_ok=True)
     annotation_files = sorted(ANNO_ROOT.rglob("*.json"))
 
     if MAX_IMAGES is not None:
@@ -1271,6 +1446,11 @@ def main():
 
     save_visualizations(metrics_all, curves)
     save_difficult_image_outputs(image_results_by_difficulty)
+
+    if EXPERIMENT_NAME:
+        save_experiment_ledger(metrics_all, image_results_by_difficulty)
+
+    print(f"Results saved to: {EXPERIMENT_ROOT}")
 
 
 if __name__ == "__main__":
