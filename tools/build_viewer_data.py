@@ -111,6 +111,41 @@ def load_pr_curve_csv(experiment_directory):
     return curves
 
 
+
+def load_category_summary_csv(experiment_directory):
+    """category_summary.csvを難易度×カテゴリの辞書で返します。
+
+    カテゴリはWIDER FACEのeventフォルダ名（例: 0--Parade）です。
+    旧形式の実験にはこのファイルがないため、その場合は空を返します。
+    """
+    csv_path = experiment_directory / "category_summary.csv"
+    category_summary = {difficulty: {} for difficulty in DIFFICULTIES}
+
+    if not csv_path.exists():
+        return category_summary
+
+    with open(csv_path, encoding="utf-8", newline="") as file:
+        for row in csv.DictReader(file):
+            difficulty = row["difficulty"]
+
+            if difficulty not in category_summary:
+                continue
+
+            category_summary[difficulty][row["category"]] = {
+                "ap": round(float(row["ap_50"]), 4),
+                "p": round(float(row["precision"]), 4),
+                "r": round(float(row["recall"]), 4),
+                "f1": round(float(row["f1"]), 4),
+                "tp": int(row["tp"]),
+                "fp": int(row["fp"]),
+                "fn": int(row["fn"]),
+                "gt": int(row["num_ground_truths"]),
+                "images": int(row["num_images"]),
+            }
+
+    return category_summary
+
+
 def load_per_image_csv(experiment_directory):
     """per_image.csvを難易度ごとの画像指標リストで返します。
 
@@ -135,6 +170,7 @@ def load_per_image_csv(experiment_directory):
 
             per_image[difficulty].append({
                 "path": row["relative_path"],
+                "cat": row["relative_path"].split("/")[0],
                 "gt": int(row["num_ground_truths"]),
                 "tp": int(row["tp"]),
                 "fp": int(row["fp"]),
@@ -166,6 +202,10 @@ def collect_images(experiment_directory):
             difficulty: {ranking: [] for ranking in RANKING_NAMES}
             for difficulty in DIFFICULTIES
         },
+        # カテゴリ別に保存された描画済み画像です。
+        # 評価スクリプトでSAVE_CATEGORY_IMAGESをTrueにした
+        # カテゴリだけ存在します。
+        "focus": {},
     }
 
     for key, file_name in (
@@ -198,6 +238,34 @@ def collect_images(experiment_directory):
                 viewer_relative_path(path) for path in image_paths
             ]
 
+    focus_root = (
+        experiment_directory
+        / "visualization"
+        / "difficult_images"
+        / "focus"
+    )
+
+    if focus_root.exists():
+        for category_directory in sorted(focus_root.iterdir()):
+            if not category_directory.is_dir():
+                continue
+
+            category_images = {}
+
+            for difficulty in DIFFICULTIES:
+                difficulty_directory = category_directory / difficulty
+
+                if not difficulty_directory.exists():
+                    continue
+
+                image_paths = sorted(difficulty_directory.glob("*.jpg"))
+                category_images[difficulty] = [
+                    viewer_relative_path(path) for path in image_paths
+                ]
+
+            if category_images:
+                images["focus"][category_directory.name] = category_images
+
     return images
 
 
@@ -205,6 +273,9 @@ def load_experiment_directory(experiment_directory):
     """実験フォルダ1件分のデータを束ねます。"""
     experiment = load_experiment_json(experiment_directory)
     experiment["summary"] = load_summary_csv(experiment_directory)
+    experiment["category_summary"] = load_category_summary_csv(
+        experiment_directory
+    )
     experiment["pr_curves"] = load_pr_curve_csv(experiment_directory)
     experiment["per_image"] = load_per_image_csv(experiment_directory)
     experiment["images"] = collect_images(experiment_directory)
@@ -232,6 +303,14 @@ def merge_experiments(local_experiment, shared_experiment):
 
     if not merged.get("summary"):
         merged["summary"] = shared_experiment.get("summary", {})
+
+    # カテゴリ別要約は共有記録にも含まれるため、
+    # ローカルにない場合は共有側の値を使います。
+    local_category = merged.get("category_summary") or {}
+    if not any(local_category.get(d) for d in DIFFICULTIES):
+        merged["category_summary"] = shared_experiment.get(
+            "category_summary", {}
+        )
 
     # 固定プロットは、ローカルになければ共有側のものを使います。
     for key in ("dashboard", "pr_curve"):

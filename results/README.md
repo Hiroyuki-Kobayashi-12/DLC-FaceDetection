@@ -41,6 +41,7 @@ results/
 ├── EXP001/                ← 実験ごとの全記録（ローカルのみ）
 │   ├── experiment.json    ← 実験名・日付・変更点・考察
 │   ├── summary.csv        ← 難易度別APなどの要約
+│   ├── category_summary.csv ← カテゴリ×難易度別の要約
 │   ├── metrics_all.json   ← 評価スクリプトの数値出力
 │   ├── pr_curve.csv       ← PR曲線の数値
 │   ├── per_image.csv      ← 画像単位の詳細指標
@@ -52,7 +53,8 @@ results/
 └── ...
 ```
 
-軽量記録（`experiment.json`、`summary.csv`、`metrics_all.json`、
+軽量記録（`experiment.json`、`summary.csv`、`category_summary.csv`、
+`metrics_all.json`、
 `pr_curve.csv`、`dashboard.png`、`pr_curve.png`）は、
 評価スクリプトが `shared_results/EXPxxx/` へ自動でコピーします。
 
@@ -128,6 +130,15 @@ Tagを付ける場合は、既存の推奨形式 `exp/<GitHubユーザー名>/<3
 | f1 | F1スコア |
 | tp / fp / fn | 件数 |
 | num_ground_truths | 対象GT総数 |
+
+### category_summary.csv
+
+カテゴリ（WIDER FACEの場面eventフォルダ）×難易度ごとの要約です。
+「どの場面で強いか／弱いか」を比べるために使います。
+列はsummary.csvに`category`、`num_images`を加えた形です。
+描画済み画像を保存するカテゴリは、評価スクリプトの
+`SAVE_CATEGORY_IMAGES`でTrue / Falseを指定します
+（数値の記録は設定に関係なく全カテゴリ分が出力されます）。
 
 ### per_image.csv（ローカルのみ）
 

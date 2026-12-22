@@ -33,6 +33,7 @@ python tools/onnx_widerface_difficulty_evaluator.py
 主な出力：
 
 - `summary.csv`：難易度別APなどの要約
+- `category_summary.csv`：カテゴリ（場面）×難易度別のAPなどの要約
 - `per_image.csv`：画像単位の詳細指標（ローカルのみ）
 - `pr_curve.csv`：PR曲線の数値
 - `experiment.json`：実験記録の雛形（変更点と考察は後から手で書く）
@@ -69,7 +70,7 @@ python tools/test_experiment_ledger.py
 確認内容：
 
 1. EXP自動採番（`results/` と `shared_results/` の両方を見る）
-2. `summary.csv` / `per_image.csv` / `pr_curve.csv` の形式
+2. `summary.csv` / `category_summary.csv` / `per_image.csv` / `pr_curve.csv` の形式
 3. `experiment.json` 雛形の作成と上書き防止
 4. `shared_results/` への軽量記録コピー
 5. `build_viewer_data.py` のマージと `data.js` 生成

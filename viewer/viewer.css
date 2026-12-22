@@ -268,3 +268,30 @@ canvas {
   font-size: 14px;
   padding: 0 16px 32px;
 }
+
+/* 行列ビューとカテゴリ別表示 */
+.controls-label {
+  display: block;
+  font-size: 0.85rem;
+  color: #44586c;
+  margin-bottom: 4px;
+}
+
+#matrix-table th:first-child,
+#matrix-table td:first-child {
+  position: sticky;
+  left: 0;
+  background: #ffffff;
+  z-index: 1;
+  white-space: nowrap;
+}
+
+#matrix-table td.number,
+#category-table td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#category-table td:first-child {
+  word-break: break-all;
+}
