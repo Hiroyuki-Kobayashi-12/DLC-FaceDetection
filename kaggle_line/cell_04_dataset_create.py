@@ -14,6 +14,16 @@
 #   val_loader:
 #     valid_bbox=True の顔をすべて使用します。
 #
+# 学習用とValidation用で使う顔が異なる理由:
+#
+#   学習では、極端に小さい・隠れているなど
+#   学習に適さない顔（valid_for_training=False）を除きます。
+#   悪いお手本で学習すると、モデルの判断がぶれるためです。
+#
+#   Validationでは、評価を公平にするために
+#   valid_bbox=Trueの顔をすべて使います。
+#   学習で除いた難しい顔も、評価では数えます。
+#
 # Validationでは、各bboxに対応する難易度情報を
 # target["levels"]へ残します。
 #
@@ -27,6 +37,19 @@
 #
 # boxes、labels、face_indices、levelsは同じ順番で対応します。
 # 難易度別のLoss計算や評価は後続処理で行います。
+#
+# 1サンプルの作成順序:
+#
+#   画像とアノテーションの読み込み
+#   -> 640x640へリサイズ（bboxも同じ比率で変換）
+#   -> オーギュメンテーション（学習用のみ）
+#   -> Tensor変換（0から1のCHW形式）
+#
+# リサイズは縦横比を保たない引き伸ばし方式です。
+# 画像は歪みますが、bboxの変換が単純な倍率計算で済み、
+# 学習時と評価時で同じ変換を使うため比較は公平です。
+# 余白を付けるletterbox方式に変える場合は、
+# 評価側（tools）も合わせて変更する必要があります。
 #
 # Configから受け取る定数:
 #
@@ -94,7 +117,11 @@ class WiderFaceDataset(Dataset):
         self.annotation_files = self.widerface_annotation_files()
 
     def widerface_dataset_root(self):
-        """trainとvalを持つWIDER FACE Datasetのルートを取得します。"""
+        """trainとvalを持つWIDER FACE Datasetのルートを取得します。
+
+        KaggleではDatasetの配置パスが環境によって変わるため、
+        パスを固定せず、train/valの構成を持つフォルダを探します。
+        """
         for path in self.input_root.rglob("*"):
             if not path.is_dir():
                 continue
@@ -128,7 +155,12 @@ class WiderFaceDataset(Dataset):
             return json.load(file)
 
     def widerface_face_is_target(self, face):
-        """splitに応じて学習またはValidationで使用する顔を選びます。"""
+        """splitに応じて学習またはValidationで使用する顔を選びます。
+
+        valid_bboxがFalseの顔は、座標が壊れているなど
+        使えないデータのため、どちらでも除きます。
+        学習用ではさらにvalid_for_trainingがTrueの顔だけを使います。
+        """
         if not face["valid_bbox"]:
             return False
 
@@ -138,7 +170,13 @@ class WiderFaceDataset(Dataset):
         return True
 
     def widerface_target(self, annotation):
-        """faces配列からbbox、ラベル、顔番号、難易度を作成します。"""
+        """faces配列からbbox、ラベル、顔番号、難易度を作成します。
+
+        4つの項目は同じ順番で対応します。
+        ラベルは顔検出のため全て0です。
+        face_indicesは元データの顔番号で、評価時に
+        どの顔を検出できたかを追跡するために使います。
+        """
         boxes = []
         labels = []
         face_indices = []
@@ -205,7 +243,11 @@ class WiderFaceDataset(Dataset):
         return Image.open(image_path).convert("RGB")
 
     def widerface_resize(self, image, boxes):
-        """画像を正方形へリサイズし、bboxも同じ比率で変換します。"""
+        """画像を正方形へリサイズし、bboxも同じ比率で変換します。
+
+        縦横で倍率が異なる引き伸ばし方式のため、
+        x座標とy座標で別々の倍率を掛けます。
+        """
         original_width, original_height = image.size
 
         scale_x = self.image_size / original_width
@@ -235,7 +277,13 @@ class WiderFaceDataset(Dataset):
         )
 
     def widerface_image_tensor(self, image):
-        """PIL RGB画像を0から1のCHW FloatTensorへ変換します。"""
+        """PIL RGB画像を0から1のCHW FloatTensorへ変換します。
+
+        モデル入力の標準形式です。
+        画素値0から255を255で割って0から1にし、
+        軸の順番をHWC（高さ・幅・チャンネル）から
+        CHW（チャンネル・高さ・幅）へ並べ替えます。
+        """
         image_array = np.asarray(
             image,
             dtype=np.float32,
@@ -294,7 +342,12 @@ class WiderFaceDataLoader:
     """WIDER FACEのDatasetとDataLoaderを作成する専用クラスです。"""
 
     def widerface_collate(self, batch):
-        """bbox数が異なるtargetをlistのまままとめます。"""
+        """bbox数が異なるtargetをlistのまままとめます。
+
+        画像ごとに顔の数が異なるため、targetは
+        1つのTensorに積み重ねることができません。
+        Loss側がlist形式を受け取る設計のため、そのまま渡します。
+        """
         images, targets = zip(*batch)
 
         return list(images), list(targets)
