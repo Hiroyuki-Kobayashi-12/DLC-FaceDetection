@@ -18,6 +18,13 @@
 #
 #   TRAIN_AUGMENTATIONS = [
 #       {
+#           "name": "random_crop",
+#           "probability": 0.5,
+#           "min_scale": 0.5,
+#           "max_scale": 1.0,
+#           "min_visible_ratio": 0.3,
+#       },
+#       {
 #           "name": "horizontal_flip",
 #           "probability": 0.5,
 #       },
@@ -43,9 +50,11 @@
 #
 # 上記は、次の順番で実行します。
 #
-#   1. horizontal_flip
-#   2. brightness
-#   3. contrast
+#   1. random_crop
+#   2. horizontal_flip
+#   3. brightness
+#   4. contrast
+#   5. gaussian_noise
 #
 # 後続セルへ渡すもの:
 #
@@ -66,7 +75,7 @@ from pathlib import Path
 import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import numpy as np
-from PIL import ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 
 # ============================================================
@@ -82,6 +91,7 @@ class DataAugmentation:
         self.random = random.Random(seed)
 
         self.augmentation_methods = {
+            "random_crop": self.random_crop,
             "horizontal_flip": self.horizontal_flip,
             "brightness": self.brightness,
             "contrast": self.contrast,
@@ -182,6 +192,46 @@ class DataAugmentation:
         if augmentation_name == "gaussian_noise":
             self.validate_stddev_range(config)
 
+        if augmentation_name == "random_crop":
+            self.validate_crop_config(config)
+
+    def validate_crop_config(self, config):
+        """ランダムクロップの切り取り割合と残存率の下限を確認します。"""
+        required_keys = ["min_scale", "max_scale", "min_visible_ratio"]
+
+        for key in required_keys:
+            if key not in config:
+                raise ValueError(
+                    f"random_crop: {key} is required."
+                )
+
+        min_scale = float(config["min_scale"])
+        max_scale = float(config["max_scale"])
+        min_visible_ratio = float(config["min_visible_ratio"])
+
+        if not 0.0 < min_scale <= 1.0:
+            raise ValueError(
+                "random_crop: min_scale must be greater than 0 "
+                f"and at most 1. value={min_scale}"
+            )
+
+        if not 0.0 < max_scale <= 1.0:
+            raise ValueError(
+                "random_crop: max_scale must be greater than 0 "
+                f"and at most 1. value={max_scale}"
+            )
+
+        if min_scale > max_scale:
+            raise ValueError(
+                "random_crop: min_scale must not exceed max_scale."
+            )
+
+        if not 0.0 <= min_visible_ratio <= 1.0:
+            raise ValueError(
+                "random_crop: min_visible_ratio must be between 0 and 1. "
+                f"value={min_visible_ratio}"
+            )
+
     def validate_configs(self):
         """Config配列を記載順に検証します。"""
         for config in self.augmentation_configs:
@@ -198,6 +248,111 @@ class DataAugmentation:
         min_factor = float(config["min_factor"])
         max_factor = float(config["max_factor"])
         return self.random.uniform(min_factor, max_factor)
+
+    def random_crop(self, image, target, config):
+        """画像の一部を切り取り、元の大きさへ戻してbboxも変換します。
+
+        切り取り後に元の大きさへ拡大するため、
+        小さい顔が相対的に大きく見えるようになります。
+        切り取り範囲の外へはみ出した顔は、
+        見えている面積の割合が下限未満の場合に除外します。
+        除外する場合はlabels、face_indices、levelsも
+        同じ順番で対応するよう一緒に取り除きます。
+        """
+        image_width, image_height = image.size
+
+        # 切り取る一辺の割合を範囲内からランダムに選びます。
+        min_scale = float(config["min_scale"])
+        max_scale = float(config["max_scale"])
+        scale = self.random.uniform(min_scale, max_scale)
+
+        crop_width = max(1, int(image_width * scale))
+        crop_height = max(1, int(image_height * scale))
+
+        # 切り取り範囲の左上座標をランダムに選びます。
+        crop_x1 = self.random.randint(0, image_width - crop_width)
+        crop_y1 = self.random.randint(0, image_height - crop_height)
+        crop_x2 = crop_x1 + crop_width
+        crop_y2 = crop_y1 + crop_height
+
+        # 画像を切り取り、元の大きさへ戻します。
+        # リサイズ方法はDataset側とそろえてBILINEARを使います。
+        transformed_image = image.crop(
+            (crop_x1, crop_y1, crop_x2, crop_y2)
+        ).resize(
+            (image_width, image_height),
+            Image.Resampling.BILINEAR,
+        )
+
+        # 切り取り範囲を元の大きさへ戻すときの倍率です。
+        scale_x = image_width / crop_width
+        scale_y = image_height / crop_height
+
+        min_visible_ratio = float(config["min_visible_ratio"])
+
+        transformed_boxes = []
+        keep_indices = []
+
+        for box_index, box in enumerate(target["boxes"].tolist()):
+            x1, y1, x2, y2 = box
+            original_area = (x2 - x1) * (y2 - y1)
+
+            if original_area <= 0:
+                continue
+
+            # 切り取り範囲と重なる部分だけを残します。
+            clipped_x1 = max(x1, crop_x1)
+            clipped_y1 = max(y1, crop_y1)
+            clipped_x2 = min(x2, crop_x2)
+            clipped_y2 = min(y2, crop_y2)
+
+            if clipped_x2 <= clipped_x1 or clipped_y2 <= clipped_y1:
+                continue
+
+            # 顔の見えている面積の割合が下限未満なら除外します。
+            # ほとんど切れてしまった顔を学習させると、
+            # 顔の一部だけを顔として覚えてしまうためです。
+            visible_area = (
+                (clipped_x2 - clipped_x1)
+                * (clipped_y2 - clipped_y1)
+            )
+            visible_ratio = visible_area / original_area
+
+            if visible_ratio < min_visible_ratio:
+                continue
+
+            # 切り取り範囲の左上を原点にそろえ、拡大倍率を掛けます。
+            transformed_boxes.append(
+                [
+                    (clipped_x1 - crop_x1) * scale_x,
+                    (clipped_y1 - crop_y1) * scale_y,
+                    (clipped_x2 - crop_x1) * scale_x,
+                    (clipped_y2 - crop_y1) * scale_y,
+                ]
+            )
+            keep_indices.append(box_index)
+
+        transformed_target = dict(target)
+
+        if len(transformed_boxes) == 0:
+            # 残る顔がない場合も、形が(0, 4)のTensorを維持します。
+            transformed_target["boxes"] = target["boxes"][:0]
+        else:
+            transformed_target["boxes"] = target["boxes"].new_tensor(
+                transformed_boxes
+            )
+
+        # boxesと対応する項目も、同じ顔だけを残します。
+        transformed_target["labels"] = target["labels"][keep_indices]
+        transformed_target["face_indices"] = target["face_indices"][
+            keep_indices
+        ]
+        transformed_target["levels"] = [
+            target["levels"][box_index]
+            for box_index in keep_indices
+        ]
+
+        return transformed_image, transformed_target
 
     def horizontal_flip(self, image, target, config):
         """画像とbboxを左右反転します。"""

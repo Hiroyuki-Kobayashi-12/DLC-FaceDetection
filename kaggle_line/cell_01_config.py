@@ -22,6 +22,12 @@ CLASS_NAMES = {0: "face"}
 DEVICE_NAME = "auto"
 USE_PRETRAINED_WEIGHTS = True
 
+# Trueの場合、backbone末尾のSPPFをASPPへ置き換えます。
+# ASPPは異なるdilationの畳み込みを並列に並べ、
+# 複数の受容野の特徴を同時に集めるモジュールです。
+# Falseの場合は、YOLOv5標準のSPPFをそのまま使用します。
+USE_ASPP = True
+
 # Dataset
 IMAGE_SIZE = 640
 BATCH_SIZE = 16
@@ -46,6 +52,19 @@ YOLOV5_OBJECTNESS_BALANCE = [4.0, 1.0, 0.4]
 # probabilityは各処理を適用する確率で、0.0から1.0の範囲です。
 # 使用しない処理はコメントアウトし、使用する場合だけコメントを外します。
 TRAIN_AUGMENTATIONS = [
+    # 画像の一部をランダムに切り取り、元の大きさへ戻します。
+    # 小さい顔が相対的に大きく見えるため、hardな顔の学習に効きます。
+    # min_scaleとmax_scaleは、切り取る一辺の割合の範囲です。
+    # min_visible_ratioは、切り取り後に顔がどれだけ残っていれば
+    # 学習対象として残すかの下限です（0.0から1.0）。
+    {
+        "name": "random_crop",
+        "probability": 0.5,
+        "min_scale": 0.5,
+        "max_scale": 1.0,
+        "min_visible_ratio": 0.3,
+    },
+
     # 画像とbboxを左右反転します。
     {
         "name": "horizontal_flip",
@@ -63,7 +82,7 @@ TRAIN_AUGMENTATIONS = [
         "name": "contrast",
         "probability": 0.5,
         "min_factor": 0.8,
-        "max_factor": 2.3,
+        "max_factor": 1.8,
     },
 
     # 色の鮮やかさを変更します。0.0で白黒、1.0で元画像です。
@@ -85,7 +104,7 @@ TRAIN_AUGMENTATIONS = [
     # Gaussian Blurを適用します。radiusが大きいほど強くぼかします。
     {
         "name": "gaussian_blur",
-        "probability": 0.5,
+        "probability": 0.3,
         "min_radius": 0.1,
         "max_radius": 1.5,
     },
