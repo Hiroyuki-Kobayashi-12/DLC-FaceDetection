@@ -1,4 +1,12 @@
-﻿/.vscode
+/.vscode
 /myenv
 /data/*
 !/data/.gitkeep
+
+# 実験台帳（results/README.md参照）
+# 軽量記録（experiment.json、summary.csv、metrics_all.json、固定プロット）だけを
+# コミットし、詳細分析データとモデルはローカルに残します。
+/results/experiments/*/per_image.csv
+/results/experiments/*/visualization/
+/results/**/*.onnx
+/results/**/*.pth
