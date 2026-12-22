@@ -21,6 +21,31 @@
 #
 # valid_bbox=Falseでも利用可能なbboxがある顔はIGNORE領域として扱います。
 # bboxが壊れている、または存在しない顔はマッチングに使用しません。
+#
+# 評価の考え方:
+#
+#   指標は2系統を出力します。
+#
+#   1. AP@0.5（ap_50）:
+#      Confidence閾値を動かしながら描くPR曲線の面積です。
+#      閾値の選び方に依存しない、モデル自体の性能指標です。
+#      実験同士の比較にはこちらを使います。
+#
+#   2. 固定閾値のPrecision / Recall / F1:
+#      Confidence 0.75以上だけを採用した場合の指標です。
+#      実際に使うときの「誤検出と見逃しのバランス」を表します。
+#
+#   IGNOREは「評価対象外の顔を検出した予測」です。
+#   例えばEasy評価でHardな顔を見つけても、誤検出には数えません。
+#   難易度ごとに公平に評価するための仕組みです。
+#
+# 使い方:
+#
+#   1. 学習済みモデルを results/model_best.onnx へ配置します。
+#   2. WIDER FACEのvalデータを data/widerface_pytorch_json/val へ配置します。
+#   3. このスクリプトを実行します。
+#
+#   設定変更は下のSettings部分だけを編集します。
 # ============================================================
 
 from dataclasses import dataclass, field
@@ -54,13 +79,34 @@ DIFFICULT_SUMMARY_PATH = DIFFICULT_ROOT / "summary.json"
 
 DIFFICULTIES = ("easy", "medium", "hard")
 DIFFICULTY_LABELS = ("Easy", "Medium", "Hard")
+
+# モデル入力サイズです。学習時のIMAGE_SIZEと一致させます。
 IMAGE_SIZE = 640
+
+# AP計算用に残す最低Confidenceです。
+# PR曲線を最後まで描くため、十分小さい値にします。
 AP_CONFIDENCE_THRESHOLD = 0.001
+
+# 固定閾値指標（Precision / Recall / F1）と
+# 苦手画像の描画に使うConfidence閾値です。
 METRIC_CONFIDENCE_THRESHOLD = 0.75
+
+# NMSで「同じ顔の重複」とみなすIoUのしきい値です。
 NMS_IOU_THRESHOLD = 0.45
+
+# 予測とGTが一致したとみなすIoUのしきい値です。
+# AP@0.5の「0.5」はこの値です。
 MATCH_IOU_THRESHOLD = 0.50
+
+# 1画像あたりに残す予測の最大数です。
 MAX_DETECTIONS = 300
+
+# 評価する画像数の上限です。Noneなら全画像を評価します。
+# 動作確認だけしたい場合は小さい数値を指定します。
 MAX_IMAGES = None
+
+# ONNX Runtimeの実行プロバイダです。
+# GPUが使えればGPU、なければCPUで実行します。
 PROVIDERS = ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
 # 苦手画像ランキングは3観点を分け、各観点の代表画像だけを出力します。
@@ -72,8 +118,9 @@ LABEL_VISIBLE_MAX_FACE_COUNT = 30
 CONTACT_SHEET_COLUMNS = 5
 CONTACT_SHEET_THUMBNAIL_SIZE = (320, 240)
 
-# eventフォルダ名または画像相対パスを指定します。空配列なら重点出力しません。
-# 例: ["0--Parade", "2--Demonstration/ なっちゃってたんで、ああ、なんだこれ、音声が入ってきちゃってる、すいません、ええ、止まんないんだけどこれ。2_Demonstration_Demonstrators_2_1.jpg"]
+# 重点確認したいeventフォルダ名または画像相対パスを指定します。
+# 空配列なら重点出力しません。
+# 例: ["0--Parade", "2--Demonstration/2_Demonstration_Demonstrators_2_1.jpg"]
 FOCUS_PATHS = ["0--Parade"]
 
 # 描画色はRGBです。
@@ -91,7 +138,13 @@ COLOR_IGNORED_GT = (150, 150, 150)
 
 @dataclass(frozen=True)
 class GroundTruth:
-    """元画像座標のGT bboxと評価情報です。"""
+    """元画像座標のGT bboxと評価情報です。
+
+    boxは元画像のピクセル座標（xyxy）です。
+    levelsはこの顔が含まれる難易度の一覧です。
+    例: ("easy", "medium", "hard") は全難易度の対象、
+        ("hard",) はHard評価でのみ対象になります。
+    """
 
     box: tuple[float, float, float, float]
     levels: tuple[str, ...]
@@ -101,7 +154,12 @@ class GroundTruth:
 
 @dataclass(frozen=True)
 class PredictionMatch:
-    """Prediction 1件の難易度別マッチング結果です。"""
+    """Prediction 1件の難易度別マッチング結果です。
+
+    statusは "TP" / "FP" / "IGNORE" のいずれかです。
+    matched_target_indexは対応した対象GTの番号、
+    matched_ignore_indexは対応したIGNORE対象GTの番号です。
+    """
 
     prediction_index: int
     box: tuple[float, float, float, float]
@@ -184,7 +242,12 @@ def load_sample(annotation_path):
 # ============================================================
 
 def preprocess(image):
-    """RGB画像をモデル入力用のNCHW float32へ変換します。"""
+    """RGB画像をモデル入力用のNCHW float32へ変換します。
+
+    リサイズは学習時（cell_04）と同じ引き伸ばし方式です。
+    学習と評価で前処理が異なると、精度が正しく測れません。
+    方式を変える場合は両方を合わせて変更します。
+    """
     resized_image = image.resize(
         (IMAGE_SIZE, IMAGE_SIZE),
         Image.Resampling.BILINEAR,
@@ -247,7 +310,13 @@ def find_best_match(prediction_box, ground_truths):
 
 
 def nms(boxes, scores):
-    """高Confidenceのbboxから順に重複候補を除去します。"""
+    """高Confidenceのbboxから順に重複候補を除去します。
+
+    NMS（Non-Maximum Suppression）は、同じ顔に対する
+    複数の予測を1つに絞る処理です。
+    Confidenceが高い予測を残し、それと大きく重なる
+    （IoUがしきい値以上の）予測を取り除きます。
+    """
     sorted_indices = list(np.argsort(scores)[::-1])
     kept_indices = []
 
@@ -268,13 +337,20 @@ def nms(boxes, scores):
 
 
 def postprocess(raw_output, original_width, original_height):
-    """Confidence抽出、NMS、元画像座標への復元を行います。"""
+    """Confidence抽出、NMS、元画像座標への復元を行います。
+
+    モデル出力の各行は [x, y, w, h, objectness, class_score] です。
+    最終的なConfidenceは objectness × class_score で計算します。
+    座標は640x640上の値のため、最後に元画像の大きさへ戻します。
+    """
     predictions = np.asarray(raw_output)
 
     if predictions.ndim == 3:
         predictions = predictions[0]
 
     boxes = predictions[:, :4]
+
+    # Confidence = objectness（顔がある確率）× class_score（クラス確率）
     scores = predictions[:, 4] * predictions[:, 5]
     confidence_mask = scores >= AP_CONFIDENCE_THRESHOLD
     boxes = boxes[confidence_mask]
@@ -435,7 +511,13 @@ def match_difficulty(
     ground_truths,
     difficulty,
 ):
-    """画像1枚について難易度別のマッチング結果を作成します。"""
+    """画像1枚について難易度別のマッチング結果を作成します。
+
+    予測はConfidenceの高い順に処理します。
+    自信のある予測から先にGTと対応付けることで、
+    重複検出のうち最も良いものがTPになります。
+    これはAP計算の前提でもあります。
+    """
     target_ground_truths, ignore_ground_truths = split_ground_truths(
         ground_truths,
         difficulty,
@@ -475,7 +557,13 @@ def match_difficulty(
 # ============================================================
 
 def calculate_ap(recalls, precisions):
-    """Precision包絡線からAPを計算します。"""
+    """Precision包絡線からAPを計算します。
+
+    AP（Average Precision）はPR曲線の下の面積です。
+    曲線のギザギザを均すため、まずPrecisionを
+    「右側の最大値」で置き換える包絡線化を行い、
+    Recallの区間ごとに面積を積み上げます。
+    """
     recall_values = [0.0] + list(recalls) + [1.0]
     precision_values = [0.0] + list(precisions) + [0.0]
 
@@ -497,7 +585,12 @@ def calculate_ap(recalls, precisions):
 
 
 def evaluate_difficulty_results(image_results):
-    """画像単位結果を集約し、難易度全体の指標とPR曲線を返します。"""
+    """画像単位結果を集約し、難易度全体の指標とPR曲線を返します。
+
+    全画像の予測をConfidence順に並べ直し、
+    TP/FPを累積しながらPR曲線を作ります。
+    IGNOREの予測はAP計算から除きます。
+    """
     all_matches = []
     num_gt = 0
 
@@ -561,7 +654,18 @@ def evaluate_difficulty_results(image_results):
 # ============================================================
 
 def rank_results(image_results, ranking_name, top_count=RANKING_TOP_COUNT):
-    """指定観点で苦手画像を順位付けします。"""
+    """指定観点で苦手画像を順位付けします。
+
+    観点は3つあります。
+
+      fn_rate: 見逃しの割合が高い画像
+               顔の数が少ない画像は割合が不安定なため、
+               GTが一定数以上の画像だけを対象にします。
+      fn_count: 見逃しの件数が多い画像
+      fp_count: 誤検出が多い画像
+
+    どの観点で上位に来るかで、失敗の性質が分かります。
+    """
     if ranking_name == "fn_rate":
         candidates = [
             result
@@ -669,7 +773,14 @@ def selected_matches(result):
 
 
 def draw_result_boxes(image, result):
-    """TP・FP・FN・IGNOREを元画像へ描画します。"""
+    """TP・FP・FN・IGNOREを元画像へ描画します。
+
+    実線がGT、破線が予測です。
+    緑=検出できた顔、赤=見逃した顔（FN）、
+    青=誤検出（FP）、黄=評価対象外の検出（IGNORE）、
+    灰色の破線=評価対象外のGTです。
+    顔が多い画像ではラベルを省略し、見やすさを優先します。
+    """
     draw = ImageDraw.Draw(image)
     font = ImageFont.load_default()
     show_labels = (
@@ -1100,7 +1211,15 @@ def save_difficult_image_outputs(image_results_by_difficulty):
 # ============================================================
 
 def main():
-    """ONNX評価、全体可視化、苦手画像出力を実行します。"""
+    """ONNX評価、全体可視化、苦手画像出力を実行します。
+
+    流れは次のとおりです。
+
+      1. val全画像をONNXモデルで推論し、難易度別にマッチング
+      2. 難易度ごとの指標とPR曲線を集約し、metrics_all.jsonへ保存
+      3. ダッシュボードなどの全体可視化を保存
+      4. 苦手画像ランキングと重点確認画像を保存
+    """
     RESULTS_ROOT.mkdir(parents=True, exist_ok=True)
     annotation_files = sorted(ANNO_ROOT.rglob("*.json"))
 
