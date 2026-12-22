@@ -51,7 +51,8 @@
 #
 #   実行するたびにEXP001、EXP002、...と自動採番し、
 #   全出力をresults/EXPxxx/へまとめます。
-#   軽量記録（experiment.json、summary.csv、metrics_all.json、
+#   軽量記録（experiment.json、summary.csv、category_summary.csv、
+#   metrics_all.json、
 #   固定プロット、pr_curve.csv）はshared_results/EXPxxx/へも
 #   コピーされ、GitHubで共有できます。
 #   results/配下はREADME以外GitHubへ載りません。
@@ -126,6 +127,7 @@ METRICS_PATH = EXPERIMENT_ROOT / "metrics_all.json"
 DIFFICULT_SUMMARY_PATH = DIFFICULT_ROOT / "summary.json"
 SUMMARY_CSV_PATH = EXPERIMENT_ROOT / "summary.csv"
 PER_IMAGE_CSV_PATH = EXPERIMENT_ROOT / "per_image.csv"
+CATEGORY_SUMMARY_CSV_PATH = EXPERIMENT_ROOT / "category_summary.csv"
 PR_CURVE_CSV_PATH = EXPERIMENT_ROOT / "pr_curve.csv"
 EXPERIMENT_JSON_PATH = EXPERIMENT_ROOT / "experiment.json"
 
@@ -170,10 +172,82 @@ LABEL_VISIBLE_MAX_FACE_COUNT = 30
 CONTACT_SHEET_COLUMNS = 5
 CONTACT_SHEET_THUMBNAIL_SIZE = (320, 240)
 
-# 重点確認したいeventフォルダ名または画像相対パスを指定します。
-# 空配列なら重点出力しません。
-# 例: ["0--Parade", "2--Demonstration/2_Demonstration_Demonstrators_2_1.jpg"]
-FOCUS_PATHS = ["0--Parade"]
+# カテゴリ（WIDER FACEのeventフォルダ）ごとに、
+# 描画済み画像を保存するかどうかをTrue / Falseで指定します。
+# Trueにしたカテゴリだけ、難易度別に画像を保存します
+# （1カテゴリ・1難易度あたりFOCUS_MAX_IMAGES_PER_PATH枚まで）。
+# 数値の記録（category_summary.csv / per_image.csv）は、
+# この設定に関係なく全カテゴリ分を常に出力します。
+SAVE_CATEGORY_IMAGES = {
+    "0--Parade": True,
+    "1--Handshaking": False,
+    "2--Demonstration": False,
+    "3--Riot": False,
+    "4--Dancing": False,
+    "5--Car_Accident": False,
+    "6--Funeral": False,
+    "7--Cheering": False,
+    "8--Election_Campain": False,
+    "9--Press_Conference": False,
+    "10--People_Marching": False,
+    "11--Meeting": False,
+    "12--Group": False,
+    "13--Interview": False,
+    "14--Traffic": False,
+    "15--Stock_Market": False,
+    "16--Award_Ceremony": False,
+    "17--Ceremony": False,
+    "18--Concerts": False,
+    "19--Couple": False,
+    "20--Family_Group": False,
+    "21--Festival": False,
+    "22--Picnic": False,
+    "23--Shoppers": False,
+    "24--Soldier_Firing": False,
+    "25--Soldier_Patrol": False,
+    "26--Soldier_Drilling": False,
+    "27--Spa": False,
+    "28--Sports_Fan": False,
+    "29--Students_Schoolkids": False,
+    "30--Surgeons": False,
+    "31--Waiter_Waitress": False,
+    "32--Worker_Laborer": False,
+    "33--Running": False,
+    "34--Baseball": False,
+    "35--Basketball": False,
+    "36--Football": False,
+    "37--Soccer": False,
+    "38--Tennis": False,
+    "39--Ice_Skating": False,
+    "40--Gymnastics": False,
+    "41--Swimming": False,
+    "42--Car_Racing": False,
+    "43--Row_Boat": False,
+    "44--Aerobics": False,
+    "45--Balloonist": False,
+    "46--Jockey": False,
+    "47--Matador_Bullfighter": False,
+    "48--Parachutist_Paratrooper": False,
+    "49--Greeting": False,
+    "50--Celebration_Or_Party": False,
+    "51--Dresses": False,
+    "52--Photographers": False,
+    "53--Raid": False,
+    "54--Rescue": False,
+    "55--Sports_Coach_Trainer": False,
+    "56--Voter": False,
+    "57--Angler": False,
+    "58--Hockey": False,
+    "59--people--driving--car": False,
+    "61--Street_Battle": False,
+}
+
+# 画像保存が有効なカテゴリ一覧です（重点確認出力に使います）。
+FOCUS_PATHS = [
+    category
+    for category, enabled in SAVE_CATEGORY_IMAGES.items()
+    if enabled
+]
 
 # 描画色はRGBです。
 COLOR_TP_GT = (25, 170, 90)
@@ -1217,7 +1291,9 @@ def save_focus_images(image_results_by_difficulty):
     summary = {}
 
     for focus_path, difficulty_results in focus_selection.items():
-        focus_name = safe_name(focus_path)
+        # カテゴリ名はそのままフォルダ名に使います。
+        # ビューアがカテゴリ名で画像を探せるようにするためです。
+        focus_name = focus_path
         summary[focus_path] = {}
 
         for difficulty, results in difficulty_results.items():
@@ -1346,6 +1422,67 @@ def save_per_image_csv(image_results_by_difficulty):
                 })
 
 
+
+def category_of(relative_path):
+    """画像相対パスからカテゴリ（eventフォルダ名）を取り出します。"""
+    return Path(relative_path).parts[0]
+
+
+def save_category_summary_csv(image_results_by_difficulty):
+    """カテゴリ×難易度ごとの指標をcategory_summary.csvへ保存します。
+
+    「どの場面で強いか／弱いか」を比べるための要約です。
+    APはカテゴリ内の予測だけで計算し直します。
+    画像数が少ないカテゴリでは値がぶれやすいため、
+    num_imagesとnum_ground_truthsも一緒に出力します。
+    """
+    field_names = [
+        "difficulty",
+        "category",
+        "num_images",
+        "num_ground_truths",
+        "ap_50",
+        "precision",
+        "recall",
+        "f1",
+        "tp",
+        "fp",
+        "fn",
+    ]
+
+    with open(
+        CATEGORY_SUMMARY_CSV_PATH, "w", encoding="utf-8", newline=""
+    ) as file:
+        writer = csv.DictWriter(file, fieldnames=field_names)
+        writer.writeheader()
+
+        for difficulty in DIFFICULTIES:
+            results_by_category = {}
+
+            for result in image_results_by_difficulty[difficulty]:
+                category = category_of(result.relative_path)
+                results_by_category.setdefault(category, []).append(result)
+
+            for category in sorted(results_by_category):
+                category_results = results_by_category[category]
+                metrics, _curve = evaluate_difficulty_results(
+                    category_results
+                )
+                writer.writerow({
+                    "difficulty": difficulty,
+                    "category": category,
+                    "num_images": len(category_results),
+                    "num_ground_truths": metrics["num_ground_truths"],
+                    "ap_50": metrics["ap_50"],
+                    "precision": metrics["precision"],
+                    "recall": metrics["recall"],
+                    "f1": metrics["f1"],
+                    "tp": metrics["tp"],
+                    "fp": metrics["fp"],
+                    "fn": metrics["fn"],
+                })
+
+
 def save_experiment_json():
     """experiment.jsonの雛形を作成します。
 
@@ -1438,6 +1575,7 @@ def copy_to_shared_results():
     shared_file_names = [
         "experiment.json",
         "summary.csv",
+        "category_summary.csv",
         "metrics_all.json",
         "pr_curve.csv",
         "dashboard.png",
@@ -1457,6 +1595,7 @@ def copy_to_shared_results():
 def save_experiment_ledger(metrics_all, curves, image_results_by_difficulty):
     """実験台帳用の記録一式を保存します。"""
     save_summary_csv(metrics_all)
+    save_category_summary_csv(image_results_by_difficulty)
     save_per_image_csv(image_results_by_difficulty)
     save_pr_curve_csv(curves)
     save_experiment_json()

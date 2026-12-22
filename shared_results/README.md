@@ -21,6 +21,7 @@ shared_results/
 ├── EXP001/
 │   ├── experiment.json    ← 実験名・日付・変更点・考察
 │   ├── summary.csv        ← 難易度別APなどの要約
+│   ├── category_summary.csv ← カテゴリ×難易度別の要約
 │   ├── metrics_all.json   ← 評価スクリプトの数値出力
 │   ├── pr_curve.csv       ← PR曲線の数値
 │   ├── dashboard.png      ← 固定プロット：評価ダッシュボード

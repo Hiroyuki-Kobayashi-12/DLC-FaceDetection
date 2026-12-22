@@ -42,6 +42,50 @@
       </div>
     </section>
 
+
+    <!-- 行列ビュー -->
+    <section class="card">
+      <h2>行列ビュー（実験 × 指標）</h2>
+      <p class="section-note">
+        行が実験、列が指標です。差分は最初の実験との比較で、
+        緑は改善、赤は悪化を表します。
+        カテゴリ別はWIDER FACEの場面（eventフォルダ）ごとの値です。
+      </p>
+      <div class="controls">
+        <label>
+          列グループ
+          <select id="matrix-group">
+            <option value="overall" selected>全体・難易度別</option>
+            <option value="difficulty">難易度別の詳細</option>
+            <option value="category">カテゴリ別</option>
+          </select>
+        </label>
+        <label id="matrix-difficulty-label" hidden>
+          難易度
+          <select id="matrix-difficulty">
+            <option value="easy">Easy</option>
+            <option value="medium">Medium</option>
+            <option value="hard" selected>Hard</option>
+          </select>
+        </label>
+        <label id="matrix-metric-label" hidden>
+          指標
+          <select id="matrix-metric">
+            <option value="ap" selected>AP@0.5</option>
+            <option value="f1">F1</option>
+            <option value="r">Recall</option>
+            <option value="p">Precision</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-scroll">
+        <table id="matrix-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- AP推移グラフ -->
     <section class="card">
       <h2>AP推移</h2>
@@ -55,18 +99,21 @@
       <h2>PR曲線の比較</h2>
       <p class="section-note">
         曲線が右上に寄っているほど良いモデルです。
-        難易度と、表示する実験を選んでください。
+        色が難易度、線種が実験です。難易度3本の同時表示もできます。
       </p>
       <div class="controls">
-        <label>
-          難易度
-          <select id="pr-difficulty">
-            <option value="easy">Easy</option>
-            <option value="medium">Medium</option>
-            <option value="hard" selected>Hard</option>
-          </select>
-        </label>
-        <div id="pr-experiment-checks" class="checks"></div>
+        <div>
+          <span class="controls-label">難易度（色）</span>
+          <div id="pr-difficulty-checks" class="checks">
+            <label><input type="checkbox" value="easy" checked> Easy</label>
+            <label><input type="checkbox" value="medium" checked> Medium</label>
+            <label><input type="checkbox" value="hard" checked> Hard</label>
+          </div>
+        </div>
+        <div>
+          <span class="controls-label">実験（線種）</span>
+          <div id="pr-experiment-checks" class="checks"></div>
+        </div>
       </div>
       <canvas id="pr-chart" width="640" height="480"></canvas>
       <div id="pr-chart-legend" class="legend"></div>
@@ -121,6 +168,57 @@
             </table>
           </div>
         </div>
+      </div>
+    </section>
+
+
+    <!-- カテゴリ別 -->
+    <section class="card">
+      <h2>カテゴリ別（場面ごと）</h2>
+      <p class="section-note">
+        WIDER FACEの場面カテゴリごとに、指標と全画像の一覧を見ます。
+        描画済み画像は、評価スクリプトで
+        SAVE_CATEGORY_IMAGESをTrueにしたカテゴリだけ表示されます。
+      </p>
+      <div class="controls">
+        <label>
+          実験
+          <select id="category-experiment"></select>
+        </label>
+        <label>
+          難易度
+          <select id="category-difficulty">
+            <option value="easy">Easy</option>
+            <option value="medium">Medium</option>
+            <option value="hard" selected>Hard</option>
+          </select>
+        </label>
+        <label>
+          カテゴリ
+          <select id="category-name"></select>
+        </label>
+        <label>
+          並び順
+          <select id="category-sort">
+            <option value="fn" selected>見逃し件数</option>
+            <option value="fnr">見逃し率</option>
+            <option value="fp">誤検出件数</option>
+            <option value="f1">F1が低い順</option>
+          </select>
+        </label>
+      </div>
+      <p id="category-summary-line" class="section-note"></p>
+      <div id="category-gallery" class="gallery"></div>
+      <div class="table-scroll">
+        <table id="category-table">
+          <thead>
+            <tr>
+              <th>画像</th><th>GT</th><th>TP</th><th>FP</th><th>FN</th>
+              <th>Precision</th><th>Recall</th><th>F1</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
     </section>
 

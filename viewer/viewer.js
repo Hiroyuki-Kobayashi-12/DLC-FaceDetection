@@ -170,6 +170,7 @@ function drawLineChart(canvas, series, options = {}) {
     context.strokeStyle = item.color;
     context.fillStyle = item.color;
     context.lineWidth = 2.5;
+    context.setLineDash(item.dash || []);
     context.beginPath();
     item.points.forEach((point, index) => {
       const x = toCanvasX(point.x);
@@ -181,6 +182,7 @@ function drawLineChart(canvas, series, options = {}) {
       }
     });
     context.stroke();
+    context.setLineDash([]);
 
     if (options.showPoints) {
       for (const point of item.points) {
@@ -307,27 +309,35 @@ function renderPrChecks() {
     .forEach((input) => input.addEventListener("change", renderPrChart));
 }
 
+const EXPERIMENT_DASHES = [[], [8, 5], [2, 4], [12, 4, 2, 4]];
+
 function renderPrChart() {
-  const difficulty = document.getElementById("pr-difficulty").value;
+  const difficulties = [
+    ...document.querySelectorAll("#pr-difficulty-checks input:checked"),
+  ].map((input) => input.value);
   const checked = [
     ...document.querySelectorAll("#pr-experiment-checks input:checked"),
   ].map((input) => Number(input.value));
 
-  const series = checked.map((index) => {
+  const series = [];
+  checked.forEach((index, order) => {
     const experiment = experiments[index];
-    const curve =
-      (experiment.pr_curves && experiment.pr_curves[difficulty]) || {
-        recall: [],
-        precision: [],
-      };
-    return {
-      label: experiment.name,
-      color: EXPERIMENT_COLORS[index % EXPERIMENT_COLORS.length],
-      points: curve.recall.map((recall, pointIndex) => ({
-        x: recall,
-        y: curve.precision[pointIndex],
-      })),
-    };
+    for (const difficulty of difficulties) {
+      const curve =
+        (experiment.pr_curves && experiment.pr_curves[difficulty]) || {
+          recall: [],
+          precision: [],
+        };
+      series.push({
+        label: `${experiment.name} / ${DIFFICULTY_LABELS[difficulty]}`,
+        color: DIFFICULTY_COLORS[difficulty],
+        dash: EXPERIMENT_DASHES[order % EXPERIMENT_DASHES.length],
+        points: curve.recall.map((recall, pointIndex) => ({
+          x: recall,
+          y: curve.precision[pointIndex],
+        })),
+      });
+    }
   });
 
   drawLineChart(document.getElementById("pr-chart"), series, {
@@ -489,6 +499,240 @@ function renderGallery() {
     .join("");
 }
 
+
+// ------------------------------------------------------------
+// 行列ビュー（実験 × 指標）
+// ------------------------------------------------------------
+
+function summaryValue(experiment, difficulty, key) {
+  const summary = experiment.summary && experiment.summary[difficulty];
+  return summary ? summary[key] : null;
+}
+
+function meanOf(values) {
+  const valid = values.filter((value) => value !== null && value !== undefined);
+  if (valid.length === 0) {
+    return null;
+  }
+  return valid.reduce((sum, value) => sum + value, 0) / valid.length;
+}
+
+function allCategories() {
+  const names = new Set();
+  for (const experiment of experiments) {
+    const categorySummary = experiment.category_summary || {};
+    for (const difficulty of DIFFICULTIES) {
+      Object.keys(categorySummary[difficulty] || {}).forEach((name) =>
+        names.add(name)
+      );
+    }
+    const perImage = experiment.per_image || {};
+    for (const difficulty of DIFFICULTIES) {
+      (perImage[difficulty] || []).forEach((image) => {
+        if (image.cat) {
+          names.add(image.cat);
+        }
+      });
+    }
+  }
+  // 番号順（0--Parade, 1--Handshaking, ...）に並べます。
+  return [...names].sort((a, b) =>
+    a.localeCompare(b, undefined, { numeric: true })
+  );
+}
+
+function matrixColumns(group, difficulty, metric) {
+  if (group === "overall") {
+    return [
+      {
+        label: "AP平均",
+        value: (experiment) =>
+          meanOf(DIFFICULTIES.map((d) => apOf(experiment, d))),
+      },
+      {
+        label: "F1平均",
+        value: (experiment) =>
+          meanOf(DIFFICULTIES.map((d) => summaryValue(experiment, d, "f1"))),
+      },
+      ...DIFFICULTIES.map((d) => ({
+        label: `AP ${DIFFICULTY_LABELS[d]}`,
+        value: (experiment) => apOf(experiment, d),
+      })),
+      ...DIFFICULTIES.map((d) => ({
+        label: `Recall ${DIFFICULTY_LABELS[d]}`,
+        value: (experiment) => summaryValue(experiment, d, "recall"),
+      })),
+    ];
+  }
+  if (group === "difficulty") {
+    const metrics = [
+      ["ap_50", "AP"],
+      ["precision", "Precision"],
+      ["recall", "Recall"],
+      ["f1", "F1"],
+    ];
+    const columns = [];
+    for (const d of DIFFICULTIES) {
+      for (const [key, label] of metrics) {
+        columns.push({
+          label: `${DIFFICULTY_LABELS[d]} ${label}`,
+          value: (experiment) => summaryValue(experiment, d, key),
+        });
+      }
+    }
+    return columns;
+  }
+  // カテゴリ別: 列がカテゴリ、値は選択した難易度・指標です。
+  return allCategories().map((category) => ({
+    label: category,
+    value: (experiment) => {
+      const entry =
+        experiment.category_summary &&
+        experiment.category_summary[difficulty] &&
+        experiment.category_summary[difficulty][category];
+      return entry ? entry[metric] : null;
+    },
+  }));
+}
+
+function renderMatrix() {
+  const group = document.getElementById("matrix-group").value;
+  const difficulty = document.getElementById("matrix-difficulty").value;
+  const metric = document.getElementById("matrix-metric").value;
+  const isCategory = group === "category";
+  document.getElementById("matrix-difficulty-label").hidden = !isCategory;
+  document.getElementById("matrix-metric-label").hidden = !isCategory;
+
+  const columns = matrixColumns(group, difficulty, metric);
+  const thead = document.querySelector("#matrix-table thead");
+  const tbody = document.querySelector("#matrix-table tbody");
+
+  thead.innerHTML =
+    "<tr><th>実験</th>" +
+    columns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join("") +
+    "</tr>";
+
+  const baseline = experiments[0];
+  tbody.innerHTML = experiments
+    .map((experiment, index) => {
+      const cells = columns
+        .map((column) => {
+          const value = column.value(experiment);
+          const baseValue =
+            index > 0 && baseline ? column.value(baseline) : null;
+          return diffCell(value, baseValue);
+        })
+        .join("");
+      return (
+        `<tr><td><strong>${escapeHtml(experiment.name)}</strong></td>` +
+        cells +
+        "</tr>"
+      );
+    })
+    .join("");
+}
+
+// ------------------------------------------------------------
+// カテゴリ別（場面ごと）
+// ------------------------------------------------------------
+
+function renderCategoryNames() {
+  const select = document.getElementById("category-name");
+  const categories = allCategories();
+  select.innerHTML = categories
+    .map(
+      (category) =>
+        `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`
+    )
+    .join("");
+}
+
+function renderCategory() {
+  const experimentIndex = Number(
+    document.getElementById("category-experiment").value
+  );
+  const difficulty = document.getElementById("category-difficulty").value;
+  const category = document.getElementById("category-name").value;
+  const sortKey = document.getElementById("category-sort").value;
+  const experiment = experiments[experimentIndex];
+  const summaryLine = document.getElementById("category-summary-line");
+  const gallery = document.getElementById("category-gallery");
+  const tbody = document.querySelector("#category-table tbody");
+
+  if (!experiment || !category) {
+    summaryLine.textContent = "表示できるカテゴリがありません。";
+    gallery.innerHTML = "";
+    tbody.innerHTML = "";
+    return;
+  }
+
+  const entry =
+    experiment.category_summary &&
+    experiment.category_summary[difficulty] &&
+    experiment.category_summary[difficulty][category];
+  summaryLine.textContent = entry
+    ? `${category}（${DIFFICULTY_LABELS[difficulty]}）: ` +
+      `AP ${formatNumber(entry.ap)} / Precision ${formatNumber(entry.p)} / ` +
+      `Recall ${formatNumber(entry.r)} / F1 ${formatNumber(entry.f1)} / ` +
+      `TP ${entry.tp} / FP ${entry.fp} / FN ${entry.fn} / ` +
+      `GT ${entry.gt}件・${entry.images}枚`
+    : `${category}（${DIFFICULTY_LABELS[difficulty]}）: ` +
+      "カテゴリ別要約がありません（旧形式の実験です）。";
+
+  const focusPaths =
+    (experiment.images &&
+      experiment.images.focus &&
+      experiment.images.focus[category] &&
+      experiment.images.focus[category][difficulty]) ||
+    [];
+  gallery.innerHTML = focusPaths
+    .map((path) => {
+      const fileName = path.split("/").pop();
+      return (
+        `<figure><a href="${path}" target="_blank">` +
+        `<img src="${path}" alt="${escapeHtml(fileName)}" loading="lazy" ` +
+        `onerror="this.closest('figure').style.display='none'"></a>` +
+        `<figcaption>${escapeHtml(fileName)}</figcaption></figure>`
+      );
+    })
+    .join("");
+
+  const images = (
+    (experiment.per_image && experiment.per_image[difficulty]) ||
+    []
+  ).filter((image) => image.cat === category);
+
+  if (images.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="8" class="empty-message">' +
+      "per_image.csvがある実験を選んでください。</td></tr>";
+    return;
+  }
+
+  const sorted = [...images].sort((a, b) => {
+    if (sortKey === "f1") {
+      return a.f1 - b.f1;
+    }
+    return b[sortKey] - a[sortKey];
+  });
+
+  tbody.innerHTML = sorted
+    .map(
+      (image) =>
+        "<tr>" +
+        `<td>${escapeHtml(image.path)}</td>` +
+        `<td class="number">${image.gt}</td>` +
+        `<td class="number">${image.tp}</td>` +
+        `<td class="number">${image.fp}</td>` +
+        `<td class="number">${image.fn}</td>` +
+        `<td class="number">${formatNumber(image.p)}</td>` +
+        `<td class="number">${formatNumber(image.r)}</td>` +
+        `<td class="number">${formatNumber(image.f1)}</td>` +
+        "</tr>"
+    )
+    .join("");
+}
+
 // ------------------------------------------------------------
 // 初期化
 // ------------------------------------------------------------
@@ -506,6 +750,7 @@ function initialize() {
   }
 
   renderExperimentTable();
+  renderMatrix();
   renderApChart();
   renderPrChecks();
   renderPrChart();
@@ -513,12 +758,26 @@ function initialize() {
   fillExperimentSelect("diff-base", 0);
   fillExperimentSelect("diff-target", experiments.length - 1);
   fillExperimentSelect("gallery-experiment", experiments.length - 1);
+  fillExperimentSelect("category-experiment", experiments.length - 1);
+  renderCategoryNames();
   renderDiff();
   renderGallery();
+  renderCategory();
 
   document
-    .getElementById("pr-difficulty")
-    .addEventListener("change", renderPrChart);
+    .querySelectorAll("#pr-difficulty-checks input")
+    .forEach((input) => input.addEventListener("change", renderPrChart));
+  for (const id of ["matrix-group", "matrix-difficulty", "matrix-metric"]) {
+    document.getElementById(id).addEventListener("change", renderMatrix);
+  }
+  for (const id of [
+    "category-experiment",
+    "category-difficulty",
+    "category-name",
+    "category-sort",
+  ]) {
+    document.getElementById(id).addEventListener("change", renderCategory);
+  }
   for (const id of ["diff-base", "diff-target", "diff-difficulty"]) {
     document.getElementById(id).addEventListener("change", renderDiff);
   }

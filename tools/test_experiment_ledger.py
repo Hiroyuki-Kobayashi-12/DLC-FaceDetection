@@ -11,7 +11,8 @@
 #
 # 確認内容:
 #   1. EXP自動採番（results/とshared_results/の両方を見る）
-#   2. summary.csv / per_image.csv / pr_curve.csv の形式
+#   2. summary.csv / category_summary.csv / per_image.csv /
+#      pr_curve.csv の形式
 #   3. experiment.json雛形の作成と上書き防止
 #   4. shared_results/への軽量記録コピー
 #   5. build_viewer_data.pyのマージとdata.js生成
@@ -90,6 +91,9 @@ def test_evaluator_ledger(evaluator, work_root):
     evaluator.VISUALIZATION_ROOT = visualization_root
     evaluator.SUMMARY_CSV_PATH = experiment_root / "summary.csv"
     evaluator.PER_IMAGE_CSV_PATH = experiment_root / "per_image.csv"
+    evaluator.CATEGORY_SUMMARY_CSV_PATH = (
+        experiment_root / "category_summary.csv"
+    )
     evaluator.PR_CURVE_CSV_PATH = experiment_root / "pr_curve.csv"
     evaluator.EXPERIMENT_JSON_PATH = experiment_root / "experiment.json"
     (experiment_root / "metrics_all.json").write_text(
@@ -120,6 +124,10 @@ def test_evaluator_ledger(evaluator, work_root):
 
         def __init__(self, relative_path):
             self.relative_path = relative_path
+            # カテゴリ別集計（evaluate_difficulty_results）用です。
+            self.target_ground_truths = [object()] * 5
+            match = types.SimpleNamespace(status="TP", score=0.9)
+            self.prediction_matches = [match] * 4
             self.metrics = {
                 "num_ground_truths": 5,
                 "tp": 4,
@@ -154,6 +162,19 @@ def test_evaluator_ledger(evaluator, work_root):
         "per_image.csvの画像パス",
     )
 
+    with open(
+        experiment_root / "category_summary.csv", encoding="utf-8"
+    ) as file:
+        category_rows = list(csv.DictReader(file))
+    check(
+        len(category_rows) == 3,
+        "category_summary.csvは難易度×カテゴリ",
+    )
+    check(
+        category_rows[0]["category"] == "0--Parade",
+        "category_summary.csvのカテゴリ名",
+    )
+
     with open(experiment_root / "pr_curve.csv", encoding="utf-8") as file:
         pr_rows = list(csv.DictReader(file))
     check(len(pr_rows) == 9, "pr_curve.csvは難易度×点数")
@@ -180,6 +201,7 @@ def test_evaluator_ledger(evaluator, work_root):
     for file_name in (
         "experiment.json",
         "summary.csv",
+        "category_summary.csv",
         "metrics_all.json",
         "pr_curve.csv",
         "dashboard.png",
@@ -236,6 +258,14 @@ def test_build_viewer_data(builder, work_root):
     check(
         len(exp004["per_image"]["hard"]) == 1,
         "per_imageが読み込まれる",
+    )
+    check(
+        exp004["per_image"]["hard"][0]["cat"] == "0--Parade",
+        "per_imageにカテゴリが付く",
+    )
+    check(
+        "0--Parade" in exp004["category_summary"]["hard"],
+        "category_summaryが読み込まれる",
     )
     check(
         exp004["images"]["dashboard"]
