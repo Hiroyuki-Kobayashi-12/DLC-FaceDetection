@@ -1,11 +1,20 @@
 # tools/build_viewer_data.py
 # ============================================================
-# 実験台帳（results/experiments/）の記録を束ねて、
-# 実験比較ビューア（results/viewer/）が読み込むdata.jsを生成します。
+# 実験台帳の記録を束ねて、実験比較ビューア（viewer/）が
+# 読み込むdata.jsを生成します。
 #
 # 使い方:
 #   python tools/build_viewer_data.py
-#   その後、results/viewer/index.htmlをブラウザで開きます。
+#   その後、viewer/index.htmlをブラウザで開きます。
+#   viewer/open_viewer.batをダブルクリックしても同じことができます。
+#
+# 読み込む場所:
+#   results/EXPxxx/         ローカルの全記録（詳細CSV・画像を含む）
+#   shared_results/EXPxxx/  共有された軽量記録
+#
+# 同じEXP番号が両方にある場合は、results/側を優先し、
+# 足りない項目だけshared_results/側で補います。
+# 他の参加者のshared_resultsを取り込んだ場合も、そのまま表示できます。
 #
 # なぜdata.js方式なのか:
 #   ブラウザのセキュリティ制約により、HTMLからCSVファイルを
@@ -13,14 +22,6 @@
 #   （file://）に動きません。
 #   JavaScriptファイルとして読み込む方式なら、サーバーなしで開けます。
 #   CSV自体は記録・再利用用にそのまま残します。
-#
-# 読み込むもの（実験フォルダごと）:
-#   experiment.json  実験名・日付・変更点・考察
-#   summary.csv      難易度別APなどの要約
-#   pr_curve.csv     PR曲線の数値
-#   per_image.csv    画像単位の詳細指標（あれば）
-#   dashboard.png / pr_curve.png  固定プロット（あれば）
-#   visualization/difficult_images/ranked/  苦手画像（あれば）
 #
 # data.jsは生成物なので、GitHubへは載せません（.gitignoreで除外）。
 # 実験を追加したら、このスクリプトを再実行してください。
@@ -30,15 +31,18 @@ from datetime import datetime
 from pathlib import Path
 import csv
 import json
+import re
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-EXPERIMENTS_ROOT = PROJECT_ROOT / "results" / "experiments"
-VIEWER_ROOT = PROJECT_ROOT / "results" / "viewer"
+RESULTS_ROOT = PROJECT_ROOT / "results"
+SHARED_RESULTS_ROOT = PROJECT_ROOT / "shared_results"
+VIEWER_ROOT = PROJECT_ROOT / "viewer"
 DATA_JS_PATH = VIEWER_ROOT / "data.js"
 
 DIFFICULTIES = ("easy", "medium", "hard")
 RANKING_NAMES = ("fn_rate", "fn_count", "fp_count")
+EXPERIMENT_PATTERN = re.compile(r"EXP\d+")
 
 
 def load_experiment_json(experiment_directory):
@@ -53,7 +57,7 @@ def load_experiment_json(experiment_directory):
 
     # 必須項目が欠けていてもビューアが動くよう、既定値を補います。
     experiment.setdefault("name", experiment_directory.name)
-    experiment.setdefault("date", experiment_directory.name[:10])
+    experiment.setdefault("date", "")
     experiment.setdefault("author", "")
     experiment.setdefault("base_experiment", "")
     experiment.setdefault("changes", [])
@@ -145,8 +149,8 @@ def load_per_image_csv(experiment_directory):
 
 
 def viewer_relative_path(path):
-    """ビューア（results/viewer/）から見た相対パスへ変換します。"""
-    return "../" + path.relative_to(PROJECT_ROOT / "results").as_posix()
+    """ビューア（viewer/）から見た相対パスへ変換します。"""
+    return "../" + path.relative_to(PROJECT_ROOT).as_posix()
 
 
 def collect_images(experiment_directory):
@@ -197,7 +201,7 @@ def collect_images(experiment_directory):
     return images
 
 
-def load_experiment(experiment_directory):
+def load_experiment_directory(experiment_directory):
     """実験フォルダ1件分のデータを束ねます。"""
     experiment = load_experiment_json(experiment_directory)
     experiment["summary"] = load_summary_csv(experiment_directory)
@@ -207,17 +211,74 @@ def load_experiment(experiment_directory):
     return experiment
 
 
+def merge_experiments(local_experiment, shared_experiment):
+    """ローカル記録を優先し、足りない項目を共有記録で補います。"""
+    if local_experiment is None:
+        return shared_experiment
+
+    if shared_experiment is None:
+        return local_experiment
+
+    merged = dict(shared_experiment)
+    merged.update(local_experiment)
+
+    # 空の項目は共有記録側の値を使います。
+    for key in ("date", "author", "base_experiment", "notes"):
+        if not merged.get(key):
+            merged[key] = shared_experiment.get(key, "")
+
+    if not merged.get("changes"):
+        merged["changes"] = shared_experiment.get("changes", [])
+
+    if not merged.get("summary"):
+        merged["summary"] = shared_experiment.get("summary", {})
+
+    # 固定プロットは、ローカルになければ共有側のものを使います。
+    for key in ("dashboard", "pr_curve"):
+        if not merged["images"].get(key):
+            merged["images"][key] = shared_experiment["images"].get(key)
+
+    return merged
+
+
+def collect_experiment_directories(root):
+    """EXPxxx形式の実験フォルダを番号順に返します。"""
+    if not root.exists():
+        return {}
+
+    directories = {}
+
+    for path in root.iterdir():
+        if path.is_dir() and EXPERIMENT_PATTERN.fullmatch(path.name):
+            directories[path.name] = path
+
+    return directories
+
+
 def main():
     """全実験を読み込み、data.jsを生成します。"""
+    local_directories = collect_experiment_directories(RESULTS_ROOT)
+    shared_directories = collect_experiment_directories(SHARED_RESULTS_ROOT)
+    experiment_names = sorted(
+        set(local_directories) | set(shared_directories)
+    )
+
     experiments = []
 
-    if EXPERIMENTS_ROOT.exists():
-        experiment_directories = sorted(
-            path for path in EXPERIMENTS_ROOT.iterdir() if path.is_dir()
+    for name in experiment_names:
+        local_experiment = (
+            load_experiment_directory(local_directories[name])
+            if name in local_directories
+            else None
         )
-        experiments = [
-            load_experiment(path) for path in experiment_directories
-        ]
+        shared_experiment = (
+            load_experiment_directory(shared_directories[name])
+            if name in shared_directories
+            else None
+        )
+        experiments.append(
+            merge_experiments(local_experiment, shared_experiment)
+        )
 
     data = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
@@ -234,7 +295,7 @@ def main():
         file.write(";\n")
 
     print(f"実験 {len(experiments)} 件を {DATA_JS_PATH} へ書き出しました。")
-    print("results/viewer/index.html をブラウザで開いてください。")
+    print("viewer/index.html をブラウザで開いてください。")
 
 
 if __name__ == "__main__":

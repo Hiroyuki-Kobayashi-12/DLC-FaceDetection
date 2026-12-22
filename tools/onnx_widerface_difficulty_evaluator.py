@@ -49,12 +49,13 @@
 #
 # 実験台帳への記録:
 #
-#   SettingsのEXPERIMENT_NAMEを指定すると、結果を
-#   results/experiments/<EXPERIMENT_NAME>/ へまとめて出力し、
-#   summary.csv、per_image.csv、experiment.json（雛形）、
-#   固定プロット（dashboard.png、pr_curve.png）も作成します。
-#   詳細はresults/README.mdを参照してください。
-#   EXPERIMENT_NAMEが空の場合は、従来どおりresults/直下へ出力します。
+#   実行するたびにEXP001、EXP002、...と自動採番し、
+#   全出力をresults/EXPxxx/へまとめます。
+#   軽量記録（experiment.json、summary.csv、metrics_all.json、
+#   固定プロット、pr_curve.csv）はshared_results/EXPxxx/へも
+#   コピーされ、GitHubで共有できます。
+#   results/配下はREADME以外GitHubへ載りません。
+#   詳細はresults/README.mdとshared_results/README.mdを参照してください。
 # ============================================================
 
 from dataclasses import dataclass, field
@@ -85,19 +86,40 @@ IMAGE_ROOT = VAL_ROOT / "image"
 ANNO_ROOT = VAL_ROOT / "anno"
 RESULTS_ROOT = PROJECT_ROOT / "results"
 
-# 実験台帳へ記録する場合に指定します。空なら従来どおりresults/直下へ出力します。
-# 命名規則は YYYY-MM-DD_<実験名> です。例: "2026-12-25_aspp_crop_flip"
-EXPERIMENT_NAME = ""
-
 # experiment.jsonのnotesへ入る一言メモです。空でも構いません。
+# 変更点（changes）と考察は、実行後にexperiment.jsonへ手で書きます。
 EXPERIMENT_NOTE = ""
 
-# 実験名が指定された場合は、その実験フォルダが全出力の置き場所になります。
-EXPERIMENT_ROOT = (
-    RESULTS_ROOT / "experiments" / EXPERIMENT_NAME
-    if EXPERIMENT_NAME
-    else RESULTS_ROOT
-)
+# 共有結果フォルダです。軽量記録だけをここへコピーし、GitHubで共有します。
+SHARED_RESULTS_ROOT = PROJECT_ROOT / "shared_results"
+
+
+def next_experiment_name():
+    """次の実験番号をEXP001形式で返します。
+
+    results/とshared_results/の両方を見て、
+    既にある最大番号の次を採番します。
+    共有フォルダだけ残っている場合も番号が重なりません。
+    """
+    max_number = 0
+
+    for root in (RESULTS_ROOT, SHARED_RESULTS_ROOT):
+        if not root.exists():
+            continue
+
+        for path in root.iterdir():
+            match = re.fullmatch(r"EXP(\d+)", path.name)
+
+            if match and path.is_dir():
+                max_number = max(max_number, int(match.group(1)))
+
+    return f"EXP{max_number + 1:03d}"
+
+
+# 実行ごとに自動採番します。全出力はresults/EXPxxx/へまとめます。
+EXPERIMENT_NAME = next_experiment_name()
+EXPERIMENT_ROOT = RESULTS_ROOT / EXPERIMENT_NAME
+SHARED_EXPERIMENT_ROOT = SHARED_RESULTS_ROOT / EXPERIMENT_NAME
 VISUALIZATION_ROOT = EXPERIMENT_ROOT / "visualization"
 DIFFICULT_ROOT = VISUALIZATION_ROOT / "difficult_images"
 METRICS_PATH = EXPERIMENT_ROOT / "metrics_all.json"
@@ -1405,6 +1427,33 @@ def save_pr_curve_csv(curves):
                 ])
 
 
+def copy_to_shared_results():
+    """軽量記録をshared_results/EXPxxx/へコピーします。
+
+    GitHubで共有するのは、要約と固定プロットだけです。
+    詳細CSV、苦手画像、モデルはresults/側にだけ残します。
+    """
+    SHARED_EXPERIMENT_ROOT.mkdir(parents=True, exist_ok=True)
+
+    shared_file_names = [
+        "experiment.json",
+        "summary.csv",
+        "metrics_all.json",
+        "pr_curve.csv",
+        "dashboard.png",
+        "pr_curve.png",
+    ]
+
+    for file_name in shared_file_names:
+        source_path = EXPERIMENT_ROOT / file_name
+
+        if source_path.exists():
+            shutil.copyfile(
+                source_path,
+                SHARED_EXPERIMENT_ROOT / file_name,
+            )
+
+
 def save_experiment_ledger(metrics_all, curves, image_results_by_difficulty):
     """実験台帳用の記録一式を保存します。"""
     save_summary_csv(metrics_all)
@@ -1412,6 +1461,7 @@ def save_experiment_ledger(metrics_all, curves, image_results_by_difficulty):
     save_pr_curve_csv(curves)
     save_experiment_json()
     copy_fixed_plots()
+    copy_to_shared_results()
 
 
 # ============================================================
@@ -1480,14 +1530,15 @@ def main():
     save_visualizations(metrics_all, curves)
     save_difficult_image_outputs(image_results_by_difficulty)
 
-    if EXPERIMENT_NAME:
-        save_experiment_ledger(
-            metrics_all,
-            curves,
-            image_results_by_difficulty,
-        )
+    save_experiment_ledger(
+        metrics_all,
+        curves,
+        image_results_by_difficulty,
+    )
 
+    print(f"Experiment: {EXPERIMENT_NAME}")
     print(f"Results saved to: {EXPERIMENT_ROOT}")
+    print(f"Shared records copied to: {SHARED_EXPERIMENT_ROOT}")
 
 
 if __name__ == "__main__":

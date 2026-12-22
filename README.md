@@ -48,10 +48,14 @@ DLC-FaceDetection/
 ├── kaggle_line/
 ├── tools/
 ├── results/
+├── shared_results/
+├── viewer/
 ├── kaggle.ipynb
 ├── .gitignore
 └── README.md
 ```
+
+各フォルダの詳細は、それぞれのフォルダ内の`README.md`を参照してください。
 
 ### `data/`
 
@@ -69,15 +73,16 @@ Kaggleで実行する学習コードを配置します。
 kaggle_line/
 ├── cell_01_config.py
 ├── cell_02_model_create.py
-├── cell_03_dataset_create.py
-├── cell_04_loss_create.py
-├── cell_05_optimizer_create.py
-├── cell_06_scheduler_create.py
-├── cell_07_train_one_epoch.py
-├── cell_08_validate_one_epoch.py
-├── cell_09_history_visualize.py
-├── cell_10_model_export.py
-└── cell_11_main.py
+├── cell_03_augmentation_create.py
+├── cell_04_dataset_create.py
+├── cell_05_loss_create.py
+├── cell_06_optimizer_create.py
+├── cell_07_scheduler_create.py
+├── cell_08_train_one_epoch.py
+├── cell_09_validate_one_epoch.py
+├── cell_10_history_visualize.py
+├── cell_11_model_export.py
+└── cell_12_main.py
 ```
 
 この構成は初期例です。参加者は、自分の実験Branch内で初期版を参考にしながら、`kaggle_line`を自由に作成・変更できます。
@@ -120,13 +125,27 @@ Notebookは、Cloneしたリポジトリの`kaggle_line`をファイル名順に
 
 ローカルでモデルを評価するスクリプトを配置します。
 
-初期版として、全参加者が共通して使用できる数値評価スクリプトを用意します。参加者は共通評価スクリプトを基準として、同じ条件でモデル性能を確認します。
+全参加者が共通して使用できる数値評価スクリプトを用意します。参加者は共通評価スクリプトを基準として、同じ条件でモデル性能を確認します。
+
+評価スクリプトを実行すると、実験が`EXP001`、`EXP002`、…と自動採番され、`results/EXPxxx/`へ全記録が、`shared_results/EXPxxx/`へ軽量記録が保存されます。詳細は`tools/README.md`を参照してください。
 
 ### `results/`
 
-各参加者が、数値評価を可視化し、実験結果を説明するための成果物を配置します。
+各自の実験台帳です。実験ごとの全記録（詳細CSV、苦手画像、ONNXモデル）をローカルに保存します。
 
-具体的な構成と記録形式は、今後の運用で整備します。
+このフォルダ配下は、`README.md`以外GitHubへ登録しません。詳細は`results/README.md`を参照してください。
+
+### `shared_results/`
+
+実験の軽量記録（要約CSV、設定、固定プロット）をみんなで共有するためのフォルダです。
+
+各自の実験Branch内に置き、実験ごとに`EXPxxx/`フォルダをコミットします。詳細は`shared_results/README.md`を参照してください。
+
+### `viewer/`
+
+蓄積した実験をブラウザで比較するための実験比較ビューアです。
+
+`viewer/open_viewer.bat`をダブルクリックすると、データ生成からブラウザ表示まで自動で行います。詳細は`viewer/README.md`を参照してください。
 
 ---
 
@@ -424,7 +443,7 @@ Kaggleで学習が完了したら、ONNXモデルと必要な成果物をロー�
 - 結果から何が分かったか
 - 次に何を試すか
 
-`results/`の具体的なディレクトリ構成と記録形式は、今後の運用で整備します。それまでは、各自の実験Branch内で、数値評価、可視化、説明の対応関係が分かる形で保存してください。
+`results/`の具体的なディレクトリ構成と記録形式は、`results/README.md`に定めています。実験は`EXP001`、`EXP002`、…と自動採番され、軽量記録は`shared_results/`へ共有されます。蓄積した実験は`viewer/`の実験比較ビューアで比較できます。
 
 ```text
 数値評価

@@ -1,10 +1,12 @@
-# 実験台帳（results）の型
+# results（実験台帳・ローカル記録）
 
-このフォルダは、各自の実験結果を記録し、比較できる形で残すための**実験台帳**です。
-
+このフォルダは、各自の実験結果を記録する**実験台帳**です。
 日常の実験は自分の実験Branch（`sandbox/<ユーザー名>`）で行い、
 そのBranchの `results/` がその人の台帳になります。
-この型は、来年以降の勉強会や、BERTなど他のテーマでもそのまま使えるよう設計しています。
+
+`results/` 配下は、このREADME以外GitHubへ載りません（`.gitignore` で除外）。
+みんなで共有する軽量記録は `shared_results/` に置きます。
+この型は、来年以降の勉強会や、BERTなど他のテーマでもそのまま使えます。
 
 ---
 
@@ -16,70 +18,67 @@
 
 | 置き場所 | 役割 | 置くもの |
 |---|---|---|
-| GitHub | 共有・記録 | 軽量な記録（要約CSV、設定、固定プロット） |
-| ローカル | 実体・詳細分析 | 詳細CSV、苦手画像、ONNXモデル、チェックポイント |
+| `shared_results/`（GitHub） | 共有・記録 | 軽量記録（要約CSV、設定、固定プロット） |
+| `results/`（ローカル） | 実体・詳細分析 | 詳細CSV、苦手画像、ONNXモデル、チェックポイント |
 
-- **みんなで見れる**のはGitHub上の軽量記録です。
-- **個人的に深く分析する**材料はローカルに残します。
+- **みんなで見れる**のは `shared_results/` の軽量記録です。
+- **個人的に深く分析する**材料は `results/` に残します。
 - モデルや画像を共有したいときは、選んでコミットするか、
   GitHub Releasesに置きます。原則として自動では載せません。
 
 ---
 
-## 2. フォルダ構成
+## 2. フォルダ構成と自動採番
+
+実験は `EXP001`、`EXP002`、…と自動採番されます。
+評価スクリプトを実行するたびに、`results/` と `shared_results/` の
+両方を見て最大番号の次が採番されるため、番号は重なりません。
 
 ```text
 results/
-├── README.md                  ← このファイル（型の説明）
-├── experiments/
-│   ├── 2026-12-22_baseline/   ← 実験ごとに1フォルダ
-│   │   ├── experiment.json    ← 実験名・日付・変更点・設定（コミットする）
-│   │   ├── summary.csv        ← 難易度別APなどの要約（コミットする）
-│   │   ├── metrics_all.json   ← 評価スクリプトの数値出力（コミットする）
-│   │   ├── dashboard.png      ← 固定プロット：評価ダッシュボード（コミットする）
-│   │   ├── pr_curve.png       ← 固定プロット：PR曲線（コミットする）
-│   │   ├── pr_curve.csv       ← PR曲線の数値（コミットする）
-│   │   ├── per_image.csv      ← 画像単位の詳細指標（ローカルのみ）
-│   │   ├── visualization/     ← 苦手画像などの可視化（ローカルのみ）
-│   │   └── model_best.onnx    ← 評価したモデル（ローカルのみ）
-│   └── 2026-12-25_aspp_crop_flip/
-│       └── ...
-└── viewer/                    ← 実験比較ビューア（HTML/CSS/JS、型として共有）
-    ├── index.html
-    ├── viewer.css
-    ├── viewer.js
-    └── data.js                ← 全実験データを束ねた生成ファイル
+├── README.md              ← このファイル（GitHubで見える）
+├── model_best.onnx        ← 評価対象モデル（ローカルのみ）
+├── EXP001/                ← 実験ごとの全記録（ローカルのみ）
+│   ├── experiment.json    ← 実験名・日付・変更点・考察
+│   ├── summary.csv        ← 難易度別APなどの要約
+│   ├── metrics_all.json   ← 評価スクリプトの数値出力
+│   ├── pr_curve.csv       ← PR曲線の数値
+│   ├── per_image.csv      ← 画像単位の詳細指標
+│   ├── dashboard.png      ← 固定プロット：評価ダッシュボード
+│   ├── pr_curve.png       ← 固定プロット：PR曲線
+│   └── visualization/     ← 苦手画像などの可視化
+├── EXP002/
+│   └── ...
+└── ...
 ```
 
-### 命名規則
-
-実験フォルダ名は `YYYY-MM-DD_<実験名>` とします。
-
-- 日付は評価を実施した日です。
-- 実験名は英小文字とアンダースコアで、変更内容が分かる名前にします。
-  例: `baseline`、`aspp_crop_flip`、`lr_0_0005`
-- 同じ日に複数実験を行う場合は、実験名で区別します。
+軽量記録（`experiment.json`、`summary.csv`、`metrics_all.json`、
+`pr_curve.csv`、`dashboard.png`、`pr_curve.png`）は、
+評価スクリプトが `shared_results/EXPxxx/` へ自動でコピーします。
 
 ---
 
 ## 3. 実験の記録手順
 
-1. 学習が終わったら、ONNXモデルをローカルへ取得します。
-2. `tools/onnx_widerface_difficulty_evaluator.py` で固定評価を実行します。
+1. 学習が終わったら、ONNXモデルを `results/model_best.onnx` へ配置します。
+2. `tools/onnx_widerface_difficulty_evaluator.py` を実行します。
+   新しい `EXPxxx` が自動採番され、全出力が記録されます。
    評価条件（Confidence閾値、IoU閾値など）は実験間でそろえます。
    条件を変えた場合は `experiment.json` に必ず書きます。
-3. 出力を `results/experiments/YYYY-MM-DD_<実験名>/` へまとめます。
-4. `experiment.json` に変更点と考察を書きます。
-5. 軽量記録だけをコミットします（`.gitignore` が重いものを自動で除外します）。
-6. コミットメッセージに実験名と主要指標を書きます。
+3. `results/EXPxxx/experiment.json` に変更点（`changes`）と考察（`notes`）を書き、
+   `shared_results/EXPxxx/experiment.json` へも反映します。
+4. `shared_results/EXPxxx/` の軽量記録をコミットします。
+5. コミットメッセージに実験番号と主要指標を書きます。
 
 ### コミットメッセージの例
 
 ```text
-実験記録: 2026-12-25_aspp_crop_flip AP easy 0.915 / medium 0.895 / hard 0.790
+実験記録: EXP002 AP easy 0.918 / medium 0.899 / hard 0.792
 ```
 
 実験1回＝1コミットにすると、コミット履歴がそのまま実験ログになります。
+Tagを付ける場合は、既存の推奨形式 `exp/<GitHubユーザー名>/<3桁連番>` と
+番号をそろえてください。
 
 ---
 
@@ -92,10 +91,10 @@ results/
 
 ```json
 {
-  "name": "2026-12-25_aspp_crop_flip",
+  "name": "EXP002",
   "date": "2026-12-25",
   "author": "kobayashi",
-  "base_experiment": "2026-12-22_baseline",
+  "base_experiment": "EXP001",
   "changes": [
     "SPPFをASPPへ置き換え",
     "ランダムクロップを追加（確率0.5、一辺50〜100%）",
@@ -136,6 +135,10 @@ results/
 「どの画像が良くなったか／悪くなったか」の差分分析に使います。
 件数が多いためGitHubへは載せません。
 
+### pr_curve.csv
+
+PR曲線の数値です。ビューアで実験同士のPR曲線を重ね描きするために使います。
+
 ### 固定プロット
 
 実験ごとに同じ形式で出す図です。形式を固定することで、
@@ -148,34 +151,10 @@ results/
 
 ## 5. 実験比較ビューア（viewer/）
 
-蓄積した実験を、ブラウザで詳細に比較するための環境です。
-HTML/CSS/JSのみで作り、サーバーなしで開けます。
-
-使い方：
-
-1. `python tools/build_viewer_data.py` を実行します
-   （全実験の記録を `viewer/data.js` へ束ねます）。
-2. `results/viewer/index.html` をブラウザで開きます。
-
-実験データがまだない場合は、サンプルデータで表示されます。
-`data.js` は生成物なのでGitHubへは載せません。
-
-画面：
-
-1. **実験一覧表**：実験名・日付・変更点・AP（easy/medium/hard）を並べ、差分を色で表示
-2. **比較グラフ**：実験ごとのAP推移、PR曲線の重ね描き（表示する実験を選択可能）
-3. **画像単位の差分**：2実験を選ぶと「良くなった画像／悪くなった画像」ランキングを表示
-4. **苦手画像ギャラリー**：可視化画像を実験・難易度・観点で切り替え表示
-
-データの読み込みは、生成スクリプトが全実験のCSV/JSONを
-`viewer/data.js` へ束ねる方式とします。
-ブラウザの制約により、HTMLからCSVを直接読む方式は
-ファイルをダブルクリックで開いた場合に動かないためです。
-CSV自体は記録・再利用用にそのまま残します。
-
-ビューアは「型」として `main` へ置き、全員で共通に使います。
-各自の実験データは、各自のBranchの台帳から読み込みます。
-他の参加者の `summary.csv` を取り込めば、横断比較もできます。
+蓄積した実験は、リポジトリ直下の `viewer/` で比較できます。
+`viewer/open_viewer.bat` をダブルクリックすると、
+データ生成からブラウザ表示まで自動で行います。
+詳しくは `viewer/README.md` を参照してください。
 
 ---
 
@@ -184,7 +163,7 @@ CSV自体は記録・再利用用にそのまま残します。
 この型は顔検出専用ではありません。テーマが変わっても、
 変わるのは指標の中身だけです。
 
-- フォルダ構成、命名規則、コミット規約は共通
+- フォルダ構成、EXP自動採番、コミット規約は共通
 - `summary.csv` の列だけテーマに合わせる
   （例：BERTならカテゴリ別Accuracy / Precision / Recall / F1）
 - `experiment.json` の項目はほぼ共通

@@ -2,12 +2,11 @@
 /myenv
 /data/*
 !/data/.gitkeep
+!/data/README.md
 
-# 実験台帳（results/README.md参照）
-# 軽量記録（experiment.json、summary.csv、metrics_all.json、固定プロット）だけを
-# コミットし、詳細分析データとモデルはローカルに残します。
-/results/experiments/*/per_image.csv
-/results/experiments/*/visualization/
-/results/**/*.onnx
-/results/**/*.pth
-/results/viewer/data.js
+# 実験台帳（results/README.md、shared_results/README.md参照）
+# results/配下はREADME以外GitHubへ載せません。
+# 共有するのはshared_results/の軽量記録だけです。
+/results/*
+!/results/README.md
+/viewer/data.js

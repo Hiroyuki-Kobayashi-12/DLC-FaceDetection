@@ -67,7 +67,12 @@ function drawLineChart(canvas, series, options = {}) {
   const context = canvas.getContext("2d");
   const width = canvas.width;
   const height = canvas.height;
-  const padding = { left: 64, right: 24, top: 24, bottom: 48 };
+  const padding = {
+    left: 64,
+    right: 24,
+    top: 24,
+    bottom: options.xTicks ? 110 : 48,
+  };
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
 
@@ -110,14 +115,34 @@ function drawLineChart(canvas, series, options = {}) {
     context.fillText(yValue.toFixed(2), padding.left - 8, y + 5);
   }
 
-  for (let step = 0; step <= 5; step += 1) {
-    const xValue = xRange[0] + (xSpan * step) / 5;
-    const x = toCanvasX(xValue);
-    context.textAlign = "center";
-    const label = options.xTickFormat
-      ? options.xTickFormat(xValue)
-      : xValue.toFixed(2);
-    context.fillText(label, x, height - padding.bottom + 22);
+  if (options.xTicks) {
+    // 実験名のような離散ラベルは、目盛り位置を明示して重複を防ぎます。
+    // 長いラベルは斜めに描いて、隣同士が重ならないようにします。
+    const rotate = options.xTicks.some((tick) => tick.label.length > 12);
+    for (const tick of options.xTicks) {
+      const x = toCanvasX(tick.value);
+      if (rotate) {
+        context.save();
+        context.translate(x, height - padding.bottom + 14);
+        context.rotate(-Math.PI / 6);
+        context.textAlign = "right";
+        context.fillText(tick.label, 0, 0);
+        context.restore();
+      } else {
+        context.textAlign = "center";
+        context.fillText(tick.label, x, height - padding.bottom + 22);
+      }
+    }
+  } else {
+    for (let step = 0; step <= 5; step += 1) {
+      const xValue = xRange[0] + (xSpan * step) / 5;
+      const x = toCanvasX(xValue);
+      context.textAlign = "center";
+      const label = options.xTickFormat
+        ? options.xTickFormat(xValue)
+        : xValue.toFixed(2);
+      context.fillText(label, x, height - padding.bottom + 22);
+    }
   }
 
   // 軸の枠
@@ -255,11 +280,11 @@ function renderApChart() {
     showPoints: true,
     xLabel: "実験（古い順）",
     yLabel: "AP@0.5",
-    xTickFormat: (value) => {
-      const index = Math.round(value);
-      const experiment = experiments[index];
-      return experiment ? experiment.name.slice(5) : "";
-    },
+    // 日付部分を除いた実験名を、実験ごとに1つだけ表示します。
+    xTicks: experiments.map((experiment, index) => ({
+      value: index,
+      label: experiment.name.replace(/^\d{4}-\d{2}-\d{2}_/, ""),
+    })),
   });
   renderLegend("ap-chart-legend", series);
 }
