@@ -15,6 +15,32 @@
 #   - Adam
 #   - SGD
 #
+# Optimizerの役割:
+#
+#   Lossの勾配をもとに、モデルのパラメータを
+#   どの方向へどれだけ更新するかを決める部品です。
+#   学習率（LEARNING_RATE）が1回の更新の大きさを決めます。
+#
+# 各Optimizerの特徴:
+#
+#   AdamW:
+#     パラメータごとに更新量を自動調整するAdamに、
+#     重み減衰（weight decay）を正しく組み込んだ方式です。
+#     現在の標準設定です。
+#   Adam:
+#     AdamWの元になった方式です。
+#     重み減衰の効き方がAdamWと異なります。
+#   SGD:
+#     勾配の方向へ素直に進む方式です。
+#     Momentumで過去の更新方向を少し引き継ぎます。
+#     学習率の調整がAdam系よりシビアです。
+#
+# weight decayは、パラメータが大きくなりすぎないよう
+# 少しずつ0へ引き戻す正則化です。過学習を抑える働きがあります。
+#
+# この実装では全パラメータに同じ学習率を使います。
+# backboneとheadで学習率を分けるような設定は行いません。
+#
 # Configから受け取る定数:
 #
 #   OPTIMIZER_NAME
@@ -42,7 +68,7 @@ import torch
 # ============================================================
 
 def create_adamw_optimizer(model):
-    """モデルの学習対象パラメータへAdamWを設定します。"""
+    """モデルの全パラメータへAdamWを設定します。"""
     return torch.optim.AdamW(
         params=model.parameters(),
         lr=LEARNING_RATE,

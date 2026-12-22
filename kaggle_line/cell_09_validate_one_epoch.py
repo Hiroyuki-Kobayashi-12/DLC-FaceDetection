@@ -7,9 +7,9 @@
 #   汎用関数を作成します。
 #
 # モデル固有の出力解釈、target変換、Loss計算は、
-# Cell 4で選択されたcriterionが担当します。
+# Cell 5で作成されたcriterionが担当します。
 #
-# Cell 3のval_loaderは難易度別に分割せず、
+# Cell 4のval_loaderは難易度別に分割せず、
 # valid_bbox=Trueの顔をすべて保持しています。
 # target["levels"]も維持されますが、
 # このセルでは難易度別の処理を行いません。
@@ -29,6 +29,14 @@
 #
 #   validate_one_epoch()
 #
+# 注意:
+#
+#   ここで計算するのはValidation Lossであり、
+#   検出精度（AP）ではありません。
+#   bestモデルの判定にはこのLossを使いますが、
+#   最終的な精度評価はtoolsの評価スクリプトで行います。
+#   Lossが最小のモデルが、AP最大のモデルとは限りません。
+#
 # ============================================================
 
 
@@ -46,6 +54,8 @@ def validate_one_epoch(
     device,
 ):
     """val_loaderを1周し、1エポックの平均Lossを返します。"""
+    # 評価モードへ切り替えます。
+    # BatchNormが学習済みの統計を使うようになります。
     model.eval()
 
     loss_totals = {
@@ -55,6 +65,9 @@ def validate_one_epoch(
         "classification_loss": 0.0,
     }
 
+    # 勾配計算を行いません。
+    # パラメータを更新しないため不要であり、
+    # メモリと計算時間を節約できます。
     with torch.no_grad():
         for images, targets in val_loader:
             images = torch.stack(

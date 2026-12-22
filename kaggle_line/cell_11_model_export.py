@@ -13,8 +13,15 @@
 #   - 最終エポックのモデルをfinalとして管理する
 #   - ONNXはbestとfinalの2つだけ出力する
 #
-# Cell 10は保存部品だけを定義します。
-# エポック番号、best判定、保存名、実行順はCell 11が管理します。
+# Cell 11は保存部品だけを定義します。
+# エポック番号、best判定、保存名、実行順はCell 12が管理します。
+#
+# ONNXへ出力する理由:
+#
+#   ONNXはフレームワークに依存しないモデル形式です。
+#   toolsの評価スクリプトや、学習環境の外での推論は
+#   ONNXファイルを使って行います。
+#   そのため、学習の最終成果物はONNXです。
 #
 # Configから受け取る定数:
 #
@@ -51,7 +58,12 @@ def save_checkpoint(
     validation_loss,
     save_path,
 ):
-    """1エポック分の学習状態を.pthへ保存します。"""
+    """1エポック分の学習状態を.pthへ保存します。
+
+    モデルの重みだけでなく、OptimizerとSchedulerの状態、
+    学習履歴も一緒に保存します。
+    学習が中断しても、このファイルから再開できる形です。
+    """
     save_path = Path(save_path)
     save_path.parent.mkdir(
         parents=True,
@@ -89,7 +101,13 @@ def load_checkpoint_model(
     model,
     checkpoint_path,
 ):
-    """.pthの重みをモデルへ読み込み、評価モードで返します。"""
+    """.pthの重みをモデルへ読み込み、評価モードで返します。
+
+    strict=Trueのため、モデルの構造と重みが
+    完全に一致しない場合はエラーになります。
+    ASPPの有無など、構造が違うモデルの重みを
+    誤って読み込む事故を防ぐためです。
+    """
     checkpoint = torch.load(
         checkpoint_path,
         map_location="cpu",
@@ -112,13 +130,23 @@ class YOLOv5Export(torch.nn.Module):
     """YOLOv5をONNX推論用モデルへ変換する専用クラスです。"""
 
     def __init__(self, model):
-        """モデルを複製し、CPU上の評価モードへ移します。"""
+        """モデルを複製し、CPU上の評価モードへ移します。
+
+        複製するのは、出力用の設定変更が
+        学習中のモデルへ影響しないようにするためです。
+        """
         super().__init__()
 
         self.model = copy.deepcopy(model).cpu().eval()
 
     def yolov5_detection_setting(self):
-        """YOLOv5 Detect HeadをONNX出力用に設定します。"""
+        """YOLOv5 Detect HeadをONNX出力用に設定します。
+
+        inplace=Falseは、入力Tensorを直接書き換える処理を
+        無効化し、ONNX変換時の問題を避けるためです。
+        dynamic=Falseとexport=Falseは、出力形式を
+        推論用のデコード済み予測に固定するための設定です。
+        """
         from models.yolo import Detect
 
         for module in self.model.modules():
@@ -155,11 +183,13 @@ class YOLOv5Export(torch.nn.Module):
 
         self.yolov5_detection_setting()
 
+        # ONNX変換には、入力の形を示すダミー入力が必要です。
         dummy_input = torch.zeros(
             (1, 3, IMAGE_SIZE, IMAGE_SIZE),
             dtype=torch.float32,
         )
 
+        # 変換前に1回実行し、内部の状態を確定させます。
         with torch.no_grad():
             self(dummy_input)
 

@@ -12,6 +12,20 @@
 #   - Validation Lossが最小のエポックをbestとして記録する
 #   - ONNXはbestと最終エポックの2つだけ出力する
 #
+# 実行の流れ:
+#
+#   Augmentationプレビュー保存
+#   -> エポックごとに 学習 -> Validation -> 履歴記録
+#      -> Scheduler更新 -> チェックポイント保存 -> best判定
+#   -> 学習履歴（JSONとグラフ）出力
+#   -> finalとbestのONNX出力
+#
+# best判定の注意:
+#
+#   bestはValidation Lossが最小のエポックです。
+#   検出精度（AP）が最大のエポックとは限らないため、
+#   最終判断ではtoolsの評価結果も合わせて確認します。
+#
 # Configから受け取る定数:
 #
 #   NUM_EPOCHS
@@ -134,6 +148,8 @@ for epoch in range(1, NUM_EPOCHS + 1):
         optimizer=optimizer,
     )
 
+    # 学習率の更新はエポックの最後に1回だけ行います。
+    # 履歴へ記録した学習率は、このエポックで使った値です。
     if scheduler is not None:
         scheduler.step()
 
@@ -155,6 +171,7 @@ for epoch in range(1, NUM_EPOCHS + 1):
 
     final_checkpoint_path = epoch_checkpoint_path
 
+    # Validation Lossがこれまでの最小を下回ったらbestを更新します。
     if validation_result["loss"] < best_validation_loss:
         best_validation_loss = validation_result["loss"]
         best_checkpoint_path = epoch_checkpoint_path

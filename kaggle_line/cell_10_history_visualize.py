@@ -35,6 +35,19 @@
 # 保存先はMainセルから引数で受け取ります。
 # このセルではファイル出力を実行しません。
 #
+# グラフの読み方:
+#
+#   Train LossとValidation Lossが両方下がっていれば順調です。
+#   Trainだけ下がり続け、Validationが上がり始めたら
+#   過学習（学習データに覚えすぎ）のサインです。
+#   その場合は、Validationが最も低かったエポックの
+#   モデル（best）を使うのが基本です。
+#
+# Learning Rateの記録タイミング:
+#
+#   Mainセルでは履歴追加の後にSchedulerを更新するため、
+#   記録されるのは「そのエポックの学習で使った学習率」です。
+#
 # ============================================================
 
 
@@ -69,7 +82,11 @@ def add_history(
     validation_result,
     optimizer,
 ):
-    """1エポック分の結果とLearning Rateを履歴へ追加します。"""
+    """1エポック分の結果とLearning Rateを履歴へ追加します。
+
+    結果の辞書はコピーして保持します。
+    呼び出し側で辞書を変更しても履歴へ影響しません。
+    """
     history["epoch"].append(epoch)
     history["learning_rate"].append(
         optimizer.param_groups[0]["lr"]
