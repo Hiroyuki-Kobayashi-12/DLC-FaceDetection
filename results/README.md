@@ -38,6 +38,7 @@ results/
 │   │   ├── metrics_all.json   ← 評価スクリプトの数値出力（コミットする）
 │   │   ├── dashboard.png      ← 固定プロット：評価ダッシュボード（コミットする）
 │   │   ├── pr_curve.png       ← 固定プロット：PR曲線（コミットする）
+│   │   ├── pr_curve.csv       ← PR曲線の数値（コミットする）
 │   │   ├── per_image.csv      ← 画像単位の詳細指標（ローカルのみ）
 │   │   ├── visualization/     ← 苦手画像などの可視化（ローカルのみ）
 │   │   └── model_best.onnx    ← 評価したモデル（ローカルのみ）
@@ -148,9 +149,18 @@ results/
 ## 5. 実験比較ビューア（viewer/）
 
 蓄積した実験を、ブラウザで詳細に比較するための環境です。
-HTML/CSS/JSのみで作り、サーバーなしで開ける形を目指します。
+HTML/CSS/JSのみで作り、サーバーなしで開けます。
 
-画面の想定：
+使い方：
+
+1. `python tools/build_viewer_data.py` を実行します
+   （全実験の記録を `viewer/data.js` へ束ねます）。
+2. `results/viewer/index.html` をブラウザで開きます。
+
+実験データがまだない場合は、サンプルデータで表示されます。
+`data.js` は生成物なのでGitHubへは載せません。
+
+画面：
 
 1. **実験一覧表**：実験名・日付・変更点・AP（easy/medium/hard）を並べ、差分を色で表示
 2. **比較グラフ**：実験ごとのAP推移、PR曲線の重ね描き（表示する実験を選択可能）

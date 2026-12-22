@@ -104,6 +104,7 @@ METRICS_PATH = EXPERIMENT_ROOT / "metrics_all.json"
 DIFFICULT_SUMMARY_PATH = DIFFICULT_ROOT / "summary.json"
 SUMMARY_CSV_PATH = EXPERIMENT_ROOT / "summary.csv"
 PER_IMAGE_CSV_PATH = EXPERIMENT_ROOT / "per_image.csv"
+PR_CURVE_CSV_PATH = EXPERIMENT_ROOT / "pr_curve.csv"
 EXPERIMENT_JSON_PATH = EXPERIMENT_ROOT / "experiment.json"
 
 DIFFICULTIES = ("easy", "medium", "hard")
@@ -1373,10 +1374,42 @@ def copy_fixed_plots():
             )
 
 
-def save_experiment_ledger(metrics_all, image_results_by_difficulty):
+def save_pr_curve_csv(curves):
+    """PR曲線の数値をpr_curve.csvへ保存します。
+
+    ビューアで実験同士のPR曲線を重ね描きするためのデータです。
+    点数が多い場合は、形を保てる範囲で間引いて保存します。
+    """
+    max_points = 500
+
+    with open(PR_CURVE_CSV_PATH, "w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["difficulty", "recall", "precision"])
+
+        for difficulty in DIFFICULTIES:
+            recalls = curves[difficulty]["recall"]
+            precisions = curves[difficulty]["precision"]
+
+            if len(recalls) > max_points:
+                step = len(recalls) / max_points
+                indices = [int(index * step) for index in range(max_points)]
+                indices.append(len(recalls) - 1)
+            else:
+                indices = list(range(len(recalls)))
+
+            for index in indices:
+                writer.writerow([
+                    difficulty,
+                    recalls[index],
+                    precisions[index],
+                ])
+
+
+def save_experiment_ledger(metrics_all, curves, image_results_by_difficulty):
     """実験台帳用の記録一式を保存します。"""
     save_summary_csv(metrics_all)
     save_per_image_csv(image_results_by_difficulty)
+    save_pr_curve_csv(curves)
     save_experiment_json()
     copy_fixed_plots()
 
@@ -1448,7 +1481,11 @@ def main():
     save_difficult_image_outputs(image_results_by_difficulty)
 
     if EXPERIMENT_NAME:
-        save_experiment_ledger(metrics_all, image_results_by_difficulty)
+        save_experiment_ledger(
+            metrics_all,
+            curves,
+            image_results_by_difficulty,
+        )
 
     print(f"Results saved to: {EXPERIMENT_ROOT}")
 

@@ -10,3 +10,4 @@
 /results/experiments/*/visualization/
 /results/**/*.onnx
 /results/**/*.pth
+/results/viewer/data.js
