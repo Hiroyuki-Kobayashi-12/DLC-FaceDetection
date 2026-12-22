@@ -1,0 +1,14 @@
+{
+  "name": "EXP001",
+  "date": "2026-12-22",
+  "author": "",
+  "base_experiment": "",
+  "changes": [],
+  "training": {},
+  "evaluation": {
+    "metric_confidence_threshold": 0.75,
+    "match_iou_threshold": 0.5,
+    "nms_iou_threshold": 0.45
+  },
+  "notes": ""
+}
