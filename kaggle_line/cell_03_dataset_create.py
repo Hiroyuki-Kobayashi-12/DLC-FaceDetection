@@ -245,6 +245,54 @@ class WiderFaceDataset(Dataset):
 
         return Image.open(image_path).convert("RGB")
 
+    def _augment_uniform(value_min, value_max):
+    return value_min + float(torch.rand(())) * (value_max - value_min)
+
+
+def widerface_photometric_augment(image):
+    """640x640のPIL画像に色系拡張・blur・noiseを適用する。boxesは変更しない。"""
+    info = {}
+
+    if float(torch.rand(())) < AUGMENT_BRIGHTNESS_PROB:
+        factor = _augment_uniform(
+            AUGMENT_BRIGHTNESS_FACTOR_MIN, AUGMENT_BRIGHTNESS_FACTOR_MAX
+        )
+        image = ImageEnhance.Brightness(image).enhance(factor)
+        info["brightness"] = factor
+
+    if float(torch.rand(())) < AUGMENT_CONTRAST_PROB:
+        factor = _augment_uniform(
+            AUGMENT_CONTRAST_FACTOR_MIN, AUGMENT_CONTRAST_FACTOR_MAX
+        )
+        image = ImageEnhance.Contrast(image).enhance(factor)
+        info["contrast"] = factor
+
+    if float(torch.rand(())) < AUGMENT_SATURATION_PROB:
+        factor = _augment_uniform(
+            AUGMENT_SATURATION_FACTOR_MIN, AUGMENT_SATURATION_FACTOR_MAX
+        )
+        image = ImageEnhance.Color(image).enhance(factor)
+        info["saturation"] = factor
+
+    if float(torch.rand(())) < AUGMENT_GAUSSIAN_BLUR_PROB:
+        radius = _augment_uniform(
+            AUGMENT_GAUSSIAN_BLUR_RADIUS_MIN, AUGMENT_GAUSSIAN_BLUR_RADIUS_MAX
+        )
+        image = image.filter(ImageFilter.GaussianBlur(radius))
+        info["gaussian_blur"] = radius
+
+    if float(torch.rand(())) < AUGMENT_GAUSSIAN_NOISE_PROB:
+        stddev = _augment_uniform(
+            AUGMENT_GAUSSIAN_NOISE_STDDEV_MIN, AUGMENT_GAUSSIAN_NOISE_STDDEV_MAX
+        )
+        array = np.asarray(image).astype(np.float32)
+        noise = np.random.normal(0.0, stddev, array.shape)
+        array = np.clip(array + noise, 0, 255).astype(np.uint8)
+        image = Image.fromarray(array, "RGB")
+        info["gaussian_noise"] = stddev
+
+    return image, info
+
     # ランダムクロップ
     def widerface_scale_crop(self, image, target):
         """元画像の一部を切り出し、顔を相対的に拡大します。"""
