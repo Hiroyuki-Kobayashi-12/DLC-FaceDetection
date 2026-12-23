@@ -98,6 +98,9 @@ from torch.utils.data import Dataset, DataLoader
 # WIDER FACE Dataset
 # ============================================================
 
+def _augment_uniform(value_min, value_max):
+    return value_min + float(torch.rand(())) * (value_max - value_min)
+
 class WiderFaceDataset(Dataset):
     """WIDER FACEの画像と顔bboxを読み込むDatasetです。"""
 
@@ -405,10 +408,6 @@ class WiderFaceDataset(Dataset):
             augment_info["horizontal_flip"] = True
 
         return image, target, augment_info
-
-
-    def _augment_uniform(value_min, value_max):
-    return value_min + float(torch.rand(())) * (value_max - value_min)
 
 
     def widerface_photometric_augment(self, image):
